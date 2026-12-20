@@ -1,0 +1,147 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Reusable Security Primitives ---
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidDirection(val) {
+      return val is string && val in ['OWED_BY_ME', 'OWED_TO_ME'];
+    }
+
+    function isValidCategory(val) {
+      return val is string && val in ['PERSONAL', 'LOAN', 'CREDIT', 'RENT_BILLS', 'OTHER'];
+    }
+
+    function isValidPaymentMethod(val) {
+      return val is string && val in ['BANK_TRANSFER', 'CASH', 'CARD', 'CHECK', 'OTHER'];
+    }
+
+    // --- Entity Validation Helpers (Anti-Update-Gap) ---
+
+    function isValidDebt(data, userId) {
+      return data.keys().hasAll([
+               'userId', 'title', 'counterparty', 'direction', 'category',
+               'totalAmountCents', 'paidAmountCents', 'reminderEnabled',
+               'reminderDaysBefore', 'notes', 'settled', 'createdAt', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'userId', 'title', 'counterparty', 'direction', 'category',
+               'totalAmountCents', 'paidAmountCents', 'dueDateMillis',
+               'reminderEnabled', 'reminderDaysBefore', 'notes', 'settled',
+               'createdAt', 'updatedAt'
+             ]) &&
+             data.userId is string && data.userId == userId && data.userId.size() <= 128 &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+             data.counterparty is string && data.counterparty.size() >= 1 && data.counterparty.size() <= 100 &&
+             isValidDirection(data.direction) &&
+             isValidCategory(data.category) &&
+             data.totalAmountCents is int && data.totalAmountCents > 0 && data.totalAmountCents <= 100000000000 &&
+             data.paidAmountCents is int && data.paidAmountCents >= 0 && data.paidAmountCents <= data.totalAmountCents &&
+             (!('dueDateMillis' in data) || data.dueDateMillis == null || (data.dueDateMillis is int && data.dueDateMillis > 0)) &&
+             data.reminderEnabled is bool &&
+             data.reminderDaysBefore is int && data.reminderDaysBefore in [0, 1, 3, 7] &&
+             data.notes is string && data.notes.size() <= 500 &&
+             data.settled is bool && data.settled == (data.paidAmountCents >= data.totalAmountCents) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidPayment(data, userId) {
+      return data.keys().hasAll([
+               'userId', 'debtId', 'debtTitle', 'counterparty', 'direction',
+               'amountCents', 'paidAtMillis', 'method', 'note', 'createdAt'
+             ]) &&
+             data.keys().hasOnly([
+               'userId', 'debtId', 'debtTitle', 'counterparty', 'direction',
+               'amountCents', 'paidAtMillis', 'method', 'note', 'createdAt'
+             ]) &&
+             data.userId is string && data.userId == userId && data.userId.size() <= 128 &&
+             isValidId(data.debtId) &&
+             data.debtTitle is string && data.debtTitle.size() >= 1 && data.debtTitle.size() <= 120 &&
+             data.counterparty is string && data.counterparty.size() >= 1 && data.counterparty.size() <= 100 &&
+             isValidDirection(data.direction) &&
+             data.amountCents is int && data.amountCents > 0 && data.amountCents <= 100000000000 &&
+             data.paidAtMillis is int && data.paidAtMillis > 0 &&
+             isValidPaymentMethod(data.method) &&
+             data.note is string && data.note.size() <= 300 &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    // --- Collection Rules ---
+
+    match /users/{userId}/debts/{debtId} {
+      allow get: if isOwner(userId) && isValidId(debtId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(debtId) &&
+                       isValidDebt(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(debtId) &&
+                       isValidDebt(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         // Action 1: Record or reverse a payment balance update
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'paidAmountCents', 'settled', 'updatedAt'
+                         ]) ||
+                         // Action 2: Toggle reminder schedule only
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'reminderEnabled', 'reminderDaysBefore', 'updatedAt'
+                         ]) ||
+                         // Action 3: Full debt detail edit
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'title', 'counterparty', 'direction', 'category',
+                           'totalAmountCents', 'paidAmountCents', 'dueDateMillis',
+                           'reminderEnabled', 'reminderDaysBefore', 'notes',
+                           'settled', 'updatedAt'
+                         ])
+                       );
+
+      allow delete: if isOwner(userId) && isValidId(debtId);
+    }
+
+    match /users/{userId}/payments/{paymentId} {
+      allow get: if isOwner(userId) && isValidId(paymentId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(paymentId) &&
+                       isValidPayment(incoming(), userId) &&
+                       exists(/databases/$(database)/documents/users/$(userId)/debts/$(incoming().debtId));
+
+      // Payment entries are append-only ledger records; delete and re-record to correct.
+      allow update: if false;
+
+      allow delete: if isOwner(userId) && isValidId(paymentId);
+    }
+  }
+}

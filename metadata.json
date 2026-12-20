@@ -1,0 +1,6 @@
+{
+  "name": "Astor",
+  "description": "Personal debt and payment tracker with a modern Old New York dark emerald aesthetic, partial payment logging, local due-date reminders, and Firebase cloud sync.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
