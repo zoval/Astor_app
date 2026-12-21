@@ -3,11 +3,11 @@ package com.example.ui.theme
 import androidx.compose.ui.graphics.Color
 
 // Core Modern Old New York Dark Emerald Palette
-val ObsidianEmerald = Color(0xFF081511)
-val DeepPine = Color(0xFF0E211B)
-val BankersEmerald = Color(0xFF132B23)
-val VelvetMoss = Color(0xFF1A382E)
-val EmeraldHighlight = Color(0xFF22463A)
+val ObsidianEmerald = Color(0xFF050D0A)
+val DeepPine = Color(0xFF0A1813)
+val BankersEmerald = Color(0xFF10241D)
+val VelvetMoss = Color(0xFF163127)
+val EmeraldHighlight = Color(0xFF1E3F33)
 
 // Antique Gold & Brass Accents
 val AntiqueGold = Color(0xFFC8A862)
@@ -24,7 +24,7 @@ val SubtleStone = Color(0xFF778A80)
 
 // Semantic Ledger Signals (Editorial, Restrained)
 val TerracottaRose = Color(0xFFD97A6C)
-val TerracottaContainer = Color(0xFF331B18)
+val TerracottaContainer = Color(0xFF2A1513)
 val MintJade = Color(0xFF69B993)
-val MintJadeContainer = Color(0xFF132F24)
+val MintJadeContainer = Color(0xFF0F261D)
 val AmberWarning = Color(0xFFD6A456)

@@ -1,5 +1,6 @@
 package com.example.ui.sheets
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -8,6 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -28,7 +30,6 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -46,13 +47,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.model.Debt
 import com.example.data.model.LedgerFormatters
 import com.example.data.model.PaymentMethod
 import com.example.data.repository.PaymentDraft
+import com.example.ui.preview.PreviewData
+import com.example.ui.theme.AstorMotion
+import com.example.ui.theme.AstorTheme
 import com.example.ui.theme.AstorThemeTokens
+import com.example.ui.theme.LocalReducedMotion
+import com.example.ui.theme.rememberLastNonNullText
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -64,6 +71,7 @@ fun RecordPaymentSheet(
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val extended = AstorThemeTokens.extended
+    val reducedMotion = LocalReducedMotion.current
     val remainingCents = debt.remainingAmountCents
 
     var amountText by remember(debt.id) { mutableStateOf("") }
@@ -97,17 +105,16 @@ fun RecordPaymentSheet(
         }
     }
 
-    ModalBottomSheet(
+    AstorModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        contentColor = MaterialTheme.colorScheme.onSurface,
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
                 .navigationBarsPadding()
+                .imePadding()
                 .padding(horizontal = 20.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
@@ -162,7 +169,7 @@ fun RecordPaymentSheet(
                 value = amountText,
                 onValueChange = { amountText = it; errorMessage = null },
                 label = { Text("Payment Amount (partial or full)") },
-                prefix = { Text("$") },
+                prefix = { Text("₱") },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 shape = RoundedCornerShape(12.dp),
@@ -264,9 +271,14 @@ fun RecordPaymentSheet(
                     .testTag("payment_note_input"),
             )
 
-            if (errorMessage != null) {
+            val displayedError = rememberLastNonNullText(errorMessage)
+            AnimatedVisibility(
+                visible = errorMessage != null,
+                enter = AstorMotion.expandableSectionEnter(reducedMotion),
+                exit = AstorMotion.expandableSectionExit(reducedMotion),
+            ) {
                 Text(
-                    text = errorMessage!!,
+                    text = displayedError,
                     style = MaterialTheme.typography.bodySmall,
                     color = extended.owedByMe,
                 )
@@ -274,9 +286,9 @@ fun RecordPaymentSheet(
 
             Button(
                 onClick = {
-                    val cents = LedgerFormatters.parseDollarsToCents(amountText)
+                    val cents = LedgerFormatters.parsePesosToCents(amountText)
                     when {
-                        cents == null -> errorMessage = "Enter a valid payment amount greater than $0."
+                        cents == null -> errorMessage = "Enter a valid payment amount greater than ₱0."
                         cents > remainingCents -> errorMessage = "Amount exceeds remaining balance of ${LedgerFormatters.formatCents(remainingCents)}."
                         else -> {
                             onSubmit(
@@ -310,5 +322,18 @@ fun RecordPaymentSheet(
 
             Spacer(Modifier.height(8.dp))
         }
+    }
+}
+
+@Preview(showBackground = true, backgroundColor = 0xFF050D0A)
+@Composable
+private fun PreviewRecordPaymentSheet() {
+    AstorTheme {
+        RecordPaymentSheet(
+            debt = PreviewData.debtOwedByMe,
+            isSaving = false,
+            onDismiss = {},
+            onSubmit = {},
+        )
     }
 }

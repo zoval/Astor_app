@@ -89,17 +89,7 @@ class LedgerRepository(
                             .thenByDescending { it.updatedAt?.toDate()?.time ?: 0L }
                     )
                 }
-                .catch { error ->
-                    val firestoreError = generateSequence(error) { it.cause }
-                        .filterIsInstance<FirebaseFirestoreException>()
-                        .firstOrNull()
-                    if (firestoreError == null && error is CancellationException) throw error
-                    val exceptionToLog = firestoreError ?: (error as? Exception)
-                    if (exceptionToLog != null && auth.currentUser?.uid == uid) {
-                        handleFirestoreError(exceptionToLog, OperationType.LIST, path)
-                    }
-                    throw error
-                }
+                .catchListErrors(uid, path)
         )
     }
 
@@ -116,19 +106,25 @@ class LedgerRepository(
                         DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
                     )
                 }
-                .catch { error ->
-                    val firestoreError = generateSequence(error) { it.cause }
-                        .filterIsInstance<FirebaseFirestoreException>()
-                        .firstOrNull()
-                    if (firestoreError == null && error is CancellationException) throw error
-                    val exceptionToLog = firestoreError ?: (error as? Exception)
-                    if (exceptionToLog != null && auth.currentUser?.uid == uid) {
-                        handleFirestoreError(exceptionToLog, OperationType.LIST, path)
-                    }
-                    throw error
-                }
+                .catchListErrors(uid, path)
         )
     }
+
+    private fun <T> Flow<T>.catchListErrors(uid: String, path: String): Flow<T> =
+        catch { error ->
+            val firestoreError = generateSequence(error) { it.cause }
+                .filterIsInstance<FirebaseFirestoreException>()
+                .firstOrNull()
+            if (firestoreError == null && error is CancellationException) throw error
+            // Signing out immediately revokes Firestore read access; complete cleanly so
+            // the exiting screen does not flash an error banner during sign-out fade-out.
+            if (auth.currentUser?.uid != uid) return@catch
+            val exceptionToLog = firestoreError ?: (error as? Exception)
+            if (exceptionToLog != null) {
+                handleFirestoreError(exceptionToLog, OperationType.LIST, path)
+            }
+            throw error
+        }
 
     suspend fun saveDebt(userId: String, draft: DebtDraft): Result<String> {
         val isCreate = draft.id.isNullOrBlank()
@@ -141,7 +137,7 @@ class LedgerRepository(
 
             require(trimmedTitle.length in 1..120) { "Title must be 1 to 120 characters." }
             require(trimmedCounterparty.length in 1..100) { "Counterparty must be 1 to 100 characters." }
-            require(draft.totalAmountCents in 1L..100_000_000_000L) { "Amount must be greater than $0.00." }
+            require(draft.totalAmountCents in 1L..100_000_000_000L) { "Amount must be greater than ₱0.00." }
             require(trimmedNotes.length <= 500) { "Notes cannot exceed 500 characters." }
 
             val validReminderDays = if (draft.reminderDaysBefore in ALLOWED_REMINDER_DAYS) {
@@ -251,7 +247,7 @@ class LedgerRepository(
         return try {
             val uid = requireUserId(userId)
             require(draft.debtId.isNotBlank()) { "Debt ID is required." }
-            require(draft.amountCents in 1L..100_000_000_000L) { "Payment must be greater than $0.00." }
+            require(draft.amountCents in 1L..100_000_000_000L) { "Payment must be greater than ₱0.00." }
             require(draft.paidAtMillis > 0L) { "Payment date is invalid." }
             val trimmedNote = draft.note.trim()
             require(trimmedNote.length <= 300) { "Payment note cannot exceed 300 characters." }

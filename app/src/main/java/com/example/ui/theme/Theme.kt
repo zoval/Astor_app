@@ -20,12 +20,14 @@ data class AstorExtendedColors(
     val goldAccent: Color = AntiqueGold,
     val goldBright: Color = BurnishedGold,
     val goldHairline: Color = Color(0x4DC8A862),
-    val heroTop: Color = Color(0xFF153229),
-    val heroBottom: Color = Color(0xFF0B1C16),
+    val heroTop: Color = Color(0xFF122B23),
+    val heroBottom: Color = Color(0xFF071410),
     val warningAmber: Color = AmberWarning,
 )
 
-val LocalAstorColors = staticCompositionLocalOf { AstorExtendedColors() }
+private val DefaultAstorExtendedColors = AstorExtendedColors()
+
+val LocalAstorColors = staticCompositionLocalOf { DefaultAstorExtendedColors }
 
 private val AstorDarkColorScheme = darkColorScheme(
     primary = AntiqueGold,
@@ -52,7 +54,7 @@ private val AstorDarkColorScheme = darkColorScheme(
     surfaceContainerHigh = VelvetMoss,
     surfaceContainerHighest = EmeraldHighlight,
     outline = PatinaBrass,
-    outlineVariant = Color(0xFF1E372E),
+    outlineVariant = Color(0xFF1A3028),
     error = TerracottaRose,
     onError = DeepGoldInk,
     errorContainer = TerracottaContainer,
@@ -71,7 +73,11 @@ private val AstorShapes = Shapes(
 fun AstorTheme(
     content: @Composable () -> Unit
 ) {
-    CompositionLocalProvider(LocalAstorColors provides AstorExtendedColors()) {
+    val reducedMotion = rememberReducedMotionEnabled()
+    CompositionLocalProvider(
+        LocalAstorColors provides DefaultAstorExtendedColors,
+        LocalReducedMotion provides reducedMotion,
+    ) {
         MaterialTheme(
             colorScheme = AstorDarkColorScheme,
             typography = AstorTypography,

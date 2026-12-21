@@ -9,14 +9,17 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountBalanceWallet
@@ -27,6 +30,7 @@ import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material.icons.outlined.Dashboard
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -40,6 +44,7 @@ import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -51,9 +56,14 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
@@ -80,8 +90,10 @@ import com.example.ui.screens.PaymentHistoryScreen
 import com.example.ui.sheets.AccountRemindersSheet
 import com.example.ui.sheets.AddEditDebtSheet
 import com.example.ui.sheets.RecordPaymentSheet
+import com.example.ui.theme.AstorMotion
 import com.example.ui.theme.AstorTheme
 import com.example.ui.theme.AstorThemeTokens
+import com.example.ui.theme.LocalReducedMotion
 import com.example.ui.viewmodel.LedgerViewModel
 import com.example.ui.viewmodel.UiState
 import com.google.firebase.Firebase
@@ -141,6 +153,13 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 fun AstorRootApp() {
+    // Fix: Compose Preview (layoutlib) never runs FirebaseApp init, so Firebase.auth throws
+    // IllegalStateException. In preview, show signed-out AuthScreen without touching Firebase.
+    if (LocalInspectionMode.current) {
+        AuthScreen(onAuthSuccess = {})
+        return
+    }
+
     var currentUser by remember { mutableStateOf<FirebaseUser?>(Firebase.auth.currentUser) }
 
     DisposableEffect(Unit) {
@@ -151,14 +170,21 @@ fun AstorRootApp() {
         onDispose { Firebase.auth.removeAuthStateListener(listener) }
     }
 
-    val user = currentUser
-    if (user == null) {
-        AuthScreen(
-            onAuthSuccess = { currentUser = Firebase.auth.currentUser }
-        )
-    } else {
-        key(user.uid) {
-            AstorAuthenticatedShell(user = user)
+    val reducedMotion = LocalReducedMotion.current
+    AnimatedContent(
+        targetState = currentUser,
+        transitionSpec = { AstorMotion.vaultContentTransform(reducedMotion) },
+        contentKey = { it?.uid },
+        label = "auth_vault_transition",
+    ) { targetUser ->
+        if (targetUser == null) {
+            AuthScreen(
+                onAuthSuccess = { currentUser = Firebase.auth.currentUser }
+            )
+        } else {
+            key(targetUser.uid) {
+                AstorAuthenticatedShell(user = targetUser)
+            }
         }
     }
 }
@@ -240,120 +266,111 @@ private fun AstorAuthenticatedShell(user: FirebaseUser) {
     val userInitial = (user.displayName?.firstOrNull() ?: user.email?.firstOrNull())
         ?.uppercaseChar()?.toString() ?: ""
 
-    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val useNavRail = maxWidth >= 600.dp
+    val reducedMotion = LocalReducedMotion.current
+    val containerWidth = LocalWindowInfo.current.containerDpSize.width
+    val effectiveWidth = if (containerWidth != Dp.Unspecified && containerWidth > 0.dp) {
+        containerWidth
+    } else {
+        LocalConfiguration.current.screenWidthDp.dp
+    }
+    val useNavRail = effectiveWidth >= 600.dp
 
-        Row(modifier = Modifier.fillMaxSize()) {
-            if (useNavRail && isTopLevelRoute) {
-                NavigationRail(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                    modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing),
+    Row(modifier = Modifier.fillMaxSize()) {
+        if (useNavRail && isTopLevelRoute) {
+            AstorNavigationRail(
+                currentRoute = currentRoute,
+                onNavigate = navigateTopLevel,
+            )
+        }
+
+        Scaffold(
+            modifier = Modifier.weight(1f),
+            containerColor = MaterialTheme.colorScheme.background,
+            contentWindowInsets = if (useNavRail && isTopLevelRoute) {
+                WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical + WindowInsetsSides.End)
+            } else {
+                WindowInsets.safeDrawing
+            },
+            snackbarHost = {
+                SnackbarHost(hostState = snackbarHostState) { data ->
+                    Snackbar(
+                        snackbarData = data,
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                        contentColor = MaterialTheme.colorScheme.onSurface,
+                        actionColor = AstorThemeTokens.extended.goldBright,
+                        shape = RoundedCornerShape(12.dp),
+                    )
+                }
+            },
+            bottomBar = {
+                if (!useNavRail && isTopLevelRoute) {
+                    AstorBottomNavigationBar(
+                        currentRoute = currentRoute,
+                        onNavigate = navigateTopLevel,
+                    )
+                }
+            },
+            floatingActionButton = {
+                AnimatedVisibility(
+                    visible = currentRoute == ROUTE_DASHBOARD || currentRoute == ROUTE_LEDGER,
+                    enter = AstorMotion.fabEnterTransition(reducedMotion),
+                    exit = AstorMotion.fabExitTransition(reducedMotion),
                 ) {
-                    TopLevelDestinations.forEach { dest ->
-                        val selected = currentRoute == dest.route
-                        NavigationRailItem(
-                            selected = selected,
-                            onClick = { navigateTopLevel(dest.route) },
-                            icon = {
-                                Icon(
-                                    imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
-                                    contentDescription = stringResource(dest.labelRes),
-                                )
-                            },
-                            label = { Text(stringResource(dest.labelRes)) },
-                            modifier = Modifier.testTag("nav_rail_${dest.route}"),
-                            colors = NavigationRailItemDefaults.colors(
-                                selectedIconColor = MaterialTheme.colorScheme.onPrimary,
-                                selectedTextColor = MaterialTheme.colorScheme.primary,
-                                indicatorColor = MaterialTheme.colorScheme.primary,
-                                unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                            ),
+                    FloatingActionButton(
+                        onClick = {
+                            editingDebt = null
+                            showAddEditSheet = true
+                        },
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier.testTag("add_debt_fab"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Add,
+                            contentDescription = stringResource(R.string.cd_add_debt),
                         )
                     }
                 }
-            }
-
-            Scaffold(
-                modifier = Modifier.weight(1f),
-                containerColor = MaterialTheme.colorScheme.background,
-                contentWindowInsets = WindowInsets.safeDrawing,
-                snackbarHost = {
-                    SnackbarHost(hostState = snackbarHostState) { data ->
-                        Snackbar(
-                            snackbarData = data,
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                            contentColor = MaterialTheme.colorScheme.onSurface,
-                            actionColor = AstorThemeTokens.extended.goldBright,
-                            shape = RoundedCornerShape(12.dp),
+            },
+        ) { innerPadding ->
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+            ) {
+                NavHost(
+                    navController = navController,
+                    startDestination = ROUTE_DASHBOARD,
+                    enterTransition = {
+                        AstorMotion.astorNavEnterTransition(
+                            initialRoute = initialState.destination.route,
+                            targetRoute = targetState.destination.route,
+                            reducedMotion = reducedMotion,
                         )
-                    }
-                },
-                bottomBar = {
-                    if (!useNavRail && isTopLevelRoute) {
-                        NavigationBar(
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                            tonalElevation = 0.dp,
-                        ) {
-                            TopLevelDestinations.forEach { dest ->
-                                val selected = currentRoute == dest.route
-                                NavigationBarItem(
-                                    selected = selected,
-                                    onClick = { navigateTopLevel(dest.route) },
-                                    icon = {
-                                        Icon(
-                                            imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
-                                            contentDescription = stringResource(dest.labelRes),
-                                        )
-                                    },
-                                    label = {
-                                        Text(
-                                            text = stringResource(dest.labelRes),
-                                            style = MaterialTheme.typography.labelMedium,
-                                        )
-                                    },
-                                    modifier = Modifier.testTag("nav_tab_${dest.route}"),
-                                    colors = NavigationBarItemDefaults.colors(
-                                        selectedIconColor = MaterialTheme.colorScheme.onPrimary,
-                                        selectedTextColor = MaterialTheme.colorScheme.primary,
-                                        indicatorColor = MaterialTheme.colorScheme.primary,
-                                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    ),
-                                )
-                            }
-                        }
-                    }
-                },
-                floatingActionButton = {
-                    if (currentRoute == ROUTE_DASHBOARD || currentRoute == ROUTE_LEDGER) {
-                        FloatingActionButton(
-                            onClick = {
-                                editingDebt = null
-                                showAddEditSheet = true
-                            },
-                            containerColor = MaterialTheme.colorScheme.primary,
-                            contentColor = MaterialTheme.colorScheme.onPrimary,
-                            shape = RoundedCornerShape(16.dp),
-                            modifier = Modifier.testTag("add_debt_fab"),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.Add,
-                                contentDescription = stringResource(R.string.cd_add_debt),
-                            )
-                        }
-                    }
-                },
-            ) { innerPadding ->
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(innerPadding)
+                    },
+                    exitTransition = {
+                        AstorMotion.astorNavExitTransition(
+                            initialRoute = initialState.destination.route,
+                            targetRoute = targetState.destination.route,
+                            reducedMotion = reducedMotion,
+                        )
+                    },
+                    popEnterTransition = {
+                        AstorMotion.astorNavPopEnterTransition(
+                            initialRoute = initialState.destination.route,
+                            targetRoute = targetState.destination.route,
+                            reducedMotion = reducedMotion,
+                        )
+                    },
+                    popExitTransition = {
+                        AstorMotion.astorNavPopExitTransition(
+                            initialRoute = initialState.destination.route,
+                            targetRoute = targetState.destination.route,
+                            reducedMotion = reducedMotion,
+                        )
+                    },
                 ) {
-                    NavHost(
-                        navController = navController,
-                        startDestination = ROUTE_DASHBOARD,
-                    ) {
                         composable(ROUTE_DASHBOARD) {
                             DashboardScreen(
                                 uiState = uiState,
@@ -456,8 +473,6 @@ private fun AstorAuthenticatedShell(user: FirebaseUser) {
                 }
             }
         }
-    }
-
     if (showAddEditSheet) {
         AddEditDebtSheet(
             existingDebt = editingDebt,
@@ -506,5 +521,90 @@ private fun AstorAuthenticatedShell(user: FirebaseUser) {
             },
             onDismiss = { showAccountSheet = false },
         )
+    }
+}
+
+@Composable
+private fun AstorNavigationRail(
+    currentRoute: String?,
+    onNavigate: (String) -> Unit,
+) {
+    Row {
+        NavigationRail(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            windowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical + WindowInsetsSides.Start),
+        ) {
+            TopLevelDestinations.forEach { dest ->
+                val selected = currentRoute == dest.route
+                NavigationRailItem(
+                    selected = selected,
+                    onClick = { onNavigate(dest.route) },
+                    icon = {
+                        Icon(
+                            imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
+                            contentDescription = stringResource(dest.labelRes),
+                        )
+                    },
+                    label = { Text(stringResource(dest.labelRes)) },
+                    modifier = Modifier.testTag("nav_rail_${dest.route}"),
+                    colors = NavigationRailItemDefaults.colors(
+                        selectedIconColor = MaterialTheme.colorScheme.onPrimary,
+                        selectedTextColor = MaterialTheme.colorScheme.primary,
+                        indicatorColor = MaterialTheme.colorScheme.primary,
+                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    ),
+                )
+            }
+        }
+        VerticalDivider(
+            thickness = 1.dp,
+            color = MaterialTheme.colorScheme.outlineVariant,
+        )
+    }
+}
+
+@Composable
+private fun AstorBottomNavigationBar(
+    currentRoute: String?,
+    onNavigate: (String) -> Unit,
+) {
+    Column {
+        HorizontalDivider(
+            thickness = 1.dp,
+            color = MaterialTheme.colorScheme.outlineVariant,
+        )
+        NavigationBar(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            tonalElevation = 0.dp,
+        ) {
+            TopLevelDestinations.forEach { dest ->
+                val selected = currentRoute == dest.route
+                NavigationBarItem(
+                    selected = selected,
+                    onClick = { onNavigate(dest.route) },
+                    icon = {
+                        Icon(
+                            imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
+                            contentDescription = stringResource(dest.labelRes),
+                        )
+                    },
+                    label = {
+                        Text(
+                            text = stringResource(dest.labelRes),
+                            style = MaterialTheme.typography.labelMedium,
+                        )
+                    },
+                    modifier = Modifier.testTag("nav_tab_${dest.route}"),
+                    colors = NavigationBarItemDefaults.colors(
+                        selectedIconColor = MaterialTheme.colorScheme.onPrimary,
+                        selectedTextColor = MaterialTheme.colorScheme.primary,
+                        indicatorColor = MaterialTheme.colorScheme.primary,
+                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    ),
+                )
+            }
+        }
     }
 }

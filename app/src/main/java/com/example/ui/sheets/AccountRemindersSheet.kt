@@ -22,7 +22,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -32,8 +31,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.ui.theme.AstorTheme
 import com.example.ui.theme.AstorThemeTokens
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -51,11 +52,9 @@ fun AccountRemindersSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val extended = AstorThemeTokens.extended
 
-    ModalBottomSheet(
+    AstorModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        contentColor = MaterialTheme.colorScheme.onSurface,
     ) {
         Column(
             modifier = Modifier
@@ -211,5 +210,22 @@ fun AccountRemindersSheet(
 
             Spacer(Modifier.height(8.dp))
         }
+    }
+}
+
+@Preview(showBackground = true, backgroundColor = 0xFF050D0A)
+@Composable
+private fun PreviewAccountRemindersSheet() {
+    AstorTheme {
+        AccountRemindersSheet(
+            displayName = "Alex Morgan",
+            email = "alex.morgan@example.com",
+            activeRemindersCount = 2,
+            hasNotificationPermission = false,
+            onRequestPermission = {},
+            onSendTestReminder = {},
+            onSignOut = {},
+            onDismiss = {},
+        )
     }
 }

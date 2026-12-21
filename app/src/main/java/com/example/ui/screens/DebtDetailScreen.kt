@@ -1,5 +1,12 @@
 package com.example.ui.screens
 
+import androidx.compose.ui.tooling.preview.Preview
+import com.example.ui.preview.PreviewData
+import com.example.ui.theme.AstorTheme
+
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -58,7 +65,9 @@ import com.example.data.model.Payment
 import com.example.ui.components.ArtDecoHeroCard
 import com.example.ui.components.DirectionBadge
 import com.example.ui.components.GoldProgressBar
+import com.example.ui.theme.AstorMotion
 import com.example.ui.theme.AstorThemeTokens
+import com.example.ui.theme.LocalReducedMotion
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -73,6 +82,7 @@ fun DebtDetailScreen(
     onDeletePayment: (Payment) -> Unit,
 ) {
     val extended = AstorThemeTokens.extended
+    val reducedMotion = LocalReducedMotion.current
     var showDeleteDebtDialog by remember { mutableStateOf(false) }
     var paymentToReverse by remember { mutableStateOf<Payment?>(null) }
 
@@ -237,7 +247,7 @@ fun DebtDetailScreen(
                 ),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                item(key = "eyebrow") {
+                item(key = "eyebrow", contentType = "eyebrow") {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -253,7 +263,7 @@ fun DebtDetailScreen(
                     }
                 }
 
-                item(key = "balance_hero") {
+                item(key = "balance_hero", contentType = "balance_hero") {
                     ArtDecoHeroCard {
                         Text(
                             text = if (debt.settled) "SETTLED PRINCIPAL" else "REMAINING BALANCE",
@@ -261,15 +271,18 @@ fun DebtDetailScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         Spacer(Modifier.height(6.dp))
-                        Text(
-                            text = if (debt.settled) {
-                                LedgerFormatters.formatCents(debt.totalAmountCents)
-                            } else {
-                                LedgerFormatters.formatCents(debt.remainingAmountCents)
-                            },
-                            style = MaterialTheme.typography.displayLarge,
-                            color = if (debt.settled) extended.goldBright else MaterialTheme.colorScheme.onSurface,
-                        )
+                        val heroAmountCents = if (debt.settled) debt.totalAmountCents else debt.remainingAmountCents
+                        AnimatedContent(
+                            targetState = heroAmountCents,
+                            transitionSpec = { AstorMotion.balanceRollTransform(reducedMotion) },
+                            label = "detail_balance_roll",
+                        ) { cents ->
+                            Text(
+                                text = LedgerFormatters.formatCents(cents),
+                                style = MaterialTheme.typography.displayLarge,
+                                color = if (debt.settled) extended.goldBright else MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
                         Spacer(Modifier.height(16.dp))
                         GoldProgressBar(
                             progress = debt.progressFraction,
@@ -295,7 +308,7 @@ fun DebtDetailScreen(
                 }
 
                 // Reminder strip
-                item(key = "reminder_card") {
+                item(key = "reminder_card", contentType = "reminder_card") {
                     Surface(
                         shape = RoundedCornerShape(16.dp),
                         color = MaterialTheme.colorScheme.surfaceContainer,
@@ -367,59 +380,65 @@ fun DebtDetailScreen(
                     }
                 }
 
-                // Primary Record Payment CTA
-                item(key = "record_payment_cta") {
-                    if (!debt.settled) {
-                        Button(
-                            onClick = { onRecordPayment(debt) },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(54.dp)
-                                .testTag("detail_record_payment_button"),
-                            shape = RoundedCornerShape(14.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = MaterialTheme.colorScheme.primary,
-                                contentColor = MaterialTheme.colorScheme.onPrimary,
-                            ),
-                        ) {
-                            Text(
-                                text = stringResource(R.string.action_record_payment),
-                                style = MaterialTheme.typography.labelLarge,
-                            )
-                        }
-                    } else {
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = MaterialTheme.colorScheme.primaryContainer,
-                            border = BorderStroke(1.dp, extended.goldHairline),
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Row(
+                // Primary Record Payment CTA / Settled Banner
+                item(key = "record_payment_cta", contentType = "record_cta") {
+                    AnimatedContent(
+                        targetState = debt.settled,
+                        transitionSpec = { AstorMotion.stateContentTransform(reducedMotion) },
+                        label = "detail_settlement_cta",
+                    ) { settled ->
+                        if (!settled) {
+                            Button(
+                                onClick = { onRecordPayment(debt) },
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(16.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.Center,
+                                    .height(54.dp)
+                                    .testTag("detail_record_payment_button"),
+                                shape = RoundedCornerShape(14.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = MaterialTheme.colorScheme.primary,
+                                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                                ),
                             ) {
-                                Icon(
-                                    imageVector = Icons.Filled.CheckCircle,
-                                    contentDescription = null,
-                                    tint = extended.goldAccent,
-                                    modifier = Modifier.size(20.dp),
-                                )
-                                Spacer(Modifier.width(8.dp))
                                 Text(
-                                    text = "Account Settled in Full",
+                                    text = stringResource(R.string.action_record_payment),
                                     style = MaterialTheme.typography.labelLarge,
-                                    color = extended.goldBright,
                                 )
+                            }
+                        } else {
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = MaterialTheme.colorScheme.primaryContainer,
+                                border = BorderStroke(1.dp, extended.goldHairline),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(16.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.CheckCircle,
+                                        contentDescription = null,
+                                        tint = extended.goldAccent,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(
+                                        text = "Account Settled in Full",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = extended.goldBright,
+                                    )
+                                }
                             }
                         }
                     }
                 }
 
                 if (debt.notes.isNotBlank()) {
-                    item(key = "notes_card") {
+                    item(key = "notes_card", contentType = "notes") {
                         Surface(
                             shape = RoundedCornerShape(16.dp),
                             color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -444,7 +463,7 @@ fun DebtDetailScreen(
                 }
 
                 // Payment History Section
-                item(key = "history_heading") {
+                item(key = "history_heading", contentType = "payments_header") {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -464,7 +483,7 @@ fun DebtDetailScreen(
                 }
 
                 if (payments.isEmpty()) {
-                    item(key = "no_payments_for_debt") {
+                    item(key = "no_payments_for_debt", contentType = "empty_payments") {
                         Surface(
                             shape = RoundedCornerShape(16.dp),
                             color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -480,12 +499,18 @@ fun DebtDetailScreen(
                         }
                     }
                 } else {
-                    items(payments, key = { it.id }) { payment ->
+                    items(
+                        items = payments,
+                        key = { it.id },
+                        contentType = { "payment_row" },
+                    ) { payment ->
                         Surface(
                             shape = RoundedCornerShape(14.dp),
                             color = MaterialTheme.colorScheme.surfaceContainer,
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = (if (reducedMotion) Modifier else Modifier.animateItem(
+                                placementSpec = spring(stiffness = Spring.StiffnessMediumLow)
+                            )).fillMaxWidth(),
                         ) {
                             Row(
                                 modifier = Modifier
@@ -547,5 +572,23 @@ fun DebtDetailScreen(
                 }
             }
         }
+    }
+}
+
+@Preview(showBackground = true, backgroundColor = 0xFF050D0A)
+@Composable
+private fun PreviewDebtDetailScreen() {
+    val debt = PreviewData.debtOwedByMe
+    AstorTheme {
+        DebtDetailScreen(
+            debt = debt,
+            payments = PreviewData.payments.filter { it.debtId == debt.id },
+            onNavigateBack = {},
+            onEditDebt = {},
+            onDeleteDebt = {},
+            onRecordPayment = {},
+            onToggleReminder = { _, _ -> },
+            onDeletePayment = {},
+        )
     }
 }

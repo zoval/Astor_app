@@ -1,7 +1,9 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -40,20 +42,58 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.model.DebtDirection
 import com.example.data.model.LedgerFormatters
 import com.example.data.model.Payment
 import com.example.ui.components.EmptyLedgerState
+import com.example.ui.preview.PreviewData
+import com.example.ui.theme.AstorMotion
+import com.example.ui.theme.AstorTheme
 import com.example.ui.theme.AstorThemeTokens
+import com.example.ui.theme.LocalReducedMotion
 import com.example.ui.viewmodel.HistoryFilter
 import com.example.ui.viewmodel.LedgerSnapshot
 import com.example.ui.viewmodel.UiState
+
+private sealed interface HistoryContentState {
+    data object Loading : HistoryContentState
+    data class Error(val message: String) : HistoryContentState
+    data object Empty : HistoryContentState
+    data class ListContent(val monthGroups: List<MonthPaymentGroup>) : HistoryContentState
+}
+
+private data class MonthPaymentGroup(
+    val label: String,
+    val totalCents: Long,
+    val payments: List<Payment>,
+)
+
+private fun groupPaymentsByMonth(
+    payments: List<Payment>,
+    filter: HistoryFilter,
+): List<MonthPaymentGroup> =
+    payments
+        .filter { payment ->
+            when (filter) {
+                HistoryFilter.ALL -> true
+                HistoryFilter.PAID_OUT -> payment.directionEnum == DebtDirection.OWED_BY_ME
+                HistoryFilter.RECEIVED -> payment.directionEnum == DebtDirection.OWED_TO_ME
+            }
+        }
+        .groupBy { LedgerFormatters.formatMonthYear(it.paidAtMillis) }
+        .map { (monthLabel, monthPayments) ->
+            MonthPaymentGroup(
+                label = monthLabel,
+                totalCents = monthPayments.sumOf { it.amountCents },
+                payments = monthPayments,
+            )
+        }
 
 @Composable
 fun PaymentHistoryScreen(
@@ -65,6 +105,7 @@ fun PaymentHistoryScreen(
     onDeletePayment: (Payment) -> Unit,
 ) {
     val extended = AstorThemeTokens.extended
+    val reducedMotion = LocalReducedMotion.current
     var paymentToReverse by remember { mutableStateOf<Payment?>(null) }
 
     paymentToReverse?.let { target ->
@@ -167,62 +208,75 @@ fun PaymentHistoryScreen(
 
             Spacer(Modifier.height(8.dp))
 
-            when (uiState) {
-                is UiState.Loading -> {
-                    Box(
-                        modifier = Modifier.fillMaxSize(),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
-                    }
+            val paymentsSource = (uiState as? UiState.Success)?.data?.payments
+            val monthGroups = remember(paymentsSource, selectedFilter) {
+                if (paymentsSource == null) {
+                    emptyList()
+                } else {
+                    groupPaymentsByMonth(payments = paymentsSource, filter = selectedFilter)
                 }
+            }
 
-                is UiState.Error -> {
-                    Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = extended.owedByMeContainer,
-                        border = BorderStroke(1.dp, extended.owedByMe.copy(alpha = 0.45f)),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(20.dp),
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(20.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
+            val contentState: HistoryContentState = when (uiState) {
+                is UiState.Loading -> HistoryContentState.Loading
+                is UiState.Error -> HistoryContentState.Error(uiState.message)
+                is UiState.Success -> if (monthGroups.isEmpty()) {
+                    HistoryContentState.Empty
+                } else {
+                    HistoryContentState.ListContent(monthGroups)
+                }
+            }
+
+            AnimatedContent(
+                targetState = contentState,
+                transitionSpec = { AstorMotion.stateContentTransform(reducedMotion) },
+                contentKey = { it::class },
+                label = "history_content_state",
+                modifier = Modifier.weight(1f),
+            ) { state ->
+                when (state) {
+                    HistoryContentState.Loading -> {
+                        Box(
+                            modifier = Modifier.fillMaxSize(),
+                            contentAlignment = Alignment.Center,
                         ) {
-                            Text(
-                                text = uiState.message,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurface,
-                            )
-                            OutlinedButton(onClick = onRetry) {
-                                Text(stringResource(R.string.action_retry))
-                            }
-                        }
-                    }
-                }
-
-                is UiState.Success -> {
-                    val filtered = remember(uiState.data.payments, selectedFilter) {
-                        uiState.data.payments.filter { payment ->
-                            when (selectedFilter) {
-                                HistoryFilter.ALL -> true
-                                HistoryFilter.PAID_OUT -> payment.directionEnum == DebtDirection.OWED_BY_ME
-                                HistoryFilter.RECEIVED -> payment.directionEnum == DebtDirection.OWED_TO_ME
-                            }
+                            CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
                         }
                     }
 
-                    val groupedByMonth = remember(filtered) {
-                        filtered.groupBy { LedgerFormatters.formatMonthYear(it.paidAtMillis) }
+                    is HistoryContentState.Error -> {
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = extended.owedByMeContainer,
+                            border = BorderStroke(1.dp, extended.owedByMe.copy(alpha = 0.45f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(20.dp),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(20.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Text(
+                                    text = state.message,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                OutlinedButton(onClick = onRetry) {
+                                    Text(stringResource(R.string.action_retry))
+                                }
+                            }
+                        }
                     }
 
-                    if (filtered.isEmpty()) {
+                    HistoryContentState.Empty -> {
                         EmptyLedgerState(
                             title = stringResource(R.string.empty_history_title),
                             body = stringResource(R.string.empty_history_body),
                         )
-                    } else {
+                    }
+
+                    is HistoryContentState.ListContent -> {
                         LazyColumn(
                             modifier = Modifier.fillMaxSize(),
                             contentPadding = PaddingValues(
@@ -233,9 +287,11 @@ fun PaymentHistoryScreen(
                             ),
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            groupedByMonth.forEach { (monthLabel, monthPayments) ->
-                                item(key = "month_$monthLabel") {
-                                    val totalCents = monthPayments.sumOf { it.amountCents }
+                            state.monthGroups.forEach { group ->
+                                item(
+                                    key = "month_${group.label}",
+                                    contentType = "month_header",
+                                ) {
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -244,12 +300,12 @@ fun PaymentHistoryScreen(
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
                                         Text(
-                                            text = monthLabel.uppercase(),
+                                            text = group.label.uppercase(),
                                             style = MaterialTheme.typography.labelSmall,
                                             color = extended.goldAccent,
                                         )
                                         Text(
-                                            text = "${monthPayments.size} · ${LedgerFormatters.formatCents(totalCents)}",
+                                            text = "${group.payments.size} · ${LedgerFormatters.formatCents(group.totalCents)}",
                                             style = MaterialTheme.typography.bodySmall.copy(
                                                 fontFeatureSettings = "tnum"
                                             ),
@@ -258,23 +314,25 @@ fun PaymentHistoryScreen(
                                     }
                                 }
 
-                                items(monthPayments, key = { it.id }) { payment ->
+                                items(
+                                    items = group.payments,
+                                    key = { it.id },
+                                    contentType = { "payment_row" },
+                                ) { payment ->
                                     val isOutflow = payment.directionEnum == DebtDirection.OWED_BY_ME
                                     val amountColor = if (isOutflow) extended.owedByMe else extended.owedToMe
                                     val prefix = if (isOutflow) "-" else "+"
 
                                     Surface(
+                                        onClick = { onOpenDebtDetail(payment.debtId) },
+                                        enabled = payment.debtId.isNotBlank(),
                                         shape = RoundedCornerShape(14.dp),
                                         color = MaterialTheme.colorScheme.surfaceContainer,
                                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                                        modifier = Modifier
+                                        modifier = (if (reducedMotion) Modifier else Modifier.animateItem(
+                                            placementSpec = spring(stiffness = Spring.StiffnessMediumLow)
+                                        ))
                                             .fillMaxWidth()
-                                            .clip(RoundedCornerShape(14.dp))
-                                            .clickable {
-                                                if (payment.debtId.isNotBlank()) {
-                                                    onOpenDebtDetail(payment.debtId)
-                                                }
-                                            }
                                             .testTag("history_payment_${payment.id}"),
                                     ) {
                                         Row(
@@ -341,5 +399,20 @@ fun PaymentHistoryScreen(
                 }
             }
         }
+    }
+}
+
+@Preview(showBackground = true, backgroundColor = 0xFF050D0A)
+@Composable
+private fun PreviewPaymentHistoryScreen() {
+    AstorTheme {
+        PaymentHistoryScreen(
+            uiState = UiState.Success(PreviewData.snapshot),
+            selectedFilter = HistoryFilter.ALL,
+            onFilterChange = {},
+            onRetry = {},
+            onOpenDebtDetail = {},
+            onDeletePayment = {},
+        )
     }
 }
