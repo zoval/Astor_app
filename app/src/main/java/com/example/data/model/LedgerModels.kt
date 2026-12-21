@@ -5,14 +5,16 @@ import com.google.firebase.Timestamp
 import com.google.firebase.firestore.DocumentId
 import com.google.firebase.firestore.IgnoreExtraProperties
 import com.google.firebase.firestore.ServerTimestamp
-import java.text.NumberFormat
+import java.math.BigDecimal
+import java.math.RoundingMode
+import java.text.DecimalFormat
+import java.text.DecimalFormatSymbols
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 import kotlin.math.abs
-import kotlin.math.roundToLong
 
 enum class DebtDirection(val displayLabel: String, val shortBadge: String) {
     OWED_BY_ME("I Owe", "I OWE"),
@@ -106,12 +108,28 @@ data class Payment(
 }
 
 object LedgerFormatters {
-    private val currencyFormat: NumberFormat
-        get() = NumberFormat.getCurrencyInstance(Locale.US)
+    private val CURRENCY_STRIP_REGEX = Regex("[₱$,\\s]|(?i)php")
+    private val MAX_PESOS = BigDecimal("1000000000")
+
+    private val phpCurrencyFormat: ThreadLocal<DecimalFormat> = ThreadLocal.withInitial {
+        DecimalFormat("₱#,##0.00", DecimalFormatSymbols(Locale.US))
+    }
+
+    private val shortDateFormat: ThreadLocal<SimpleDateFormat> = ThreadLocal.withInitial {
+        SimpleDateFormat("MMM d", Locale.US)
+    }
+
+    private val mediumDateFormat: ThreadLocal<SimpleDateFormat> = ThreadLocal.withInitial {
+        SimpleDateFormat("MMM d, yyyy", Locale.US)
+    }
+
+    private val monthYearFormat: ThreadLocal<SimpleDateFormat> = ThreadLocal.withInitial {
+        SimpleDateFormat("MMMM yyyy", Locale.US)
+    }
 
     fun formatCents(cents: Long, includePlusSign: Boolean = false): String {
-        val absoluteDollars = abs(cents) / 100.0
-        val formatted = currencyFormat.format(absoluteDollars)
+        val absolutePesos = BigDecimal.valueOf(cents).abs().movePointLeft(2)
+        val formatted = phpCurrencyFormat.get()!!.format(absolutePesos)
         return when {
             cents < 0L -> "-$formatted"
             cents > 0L && includePlusSign -> "+$formatted"
@@ -121,38 +139,36 @@ object LedgerFormatters {
 
     fun centsToInputText(cents: Long): String {
         if (cents <= 0L) return ""
-        val dollars = cents / 100
-        val remainder = cents % 100
-        return if (remainder == 0L) {
-            dollars.toString()
+        val pesos = cents / 100
+        val centavos = cents % 100
+        return if (centavos == 0L) {
+            pesos.toString()
         } else {
-            String.format(Locale.US, "%d.%02d", dollars, remainder)
+            String.format(Locale.US, "%d.%02d", pesos, centavos)
         }
     }
 
-    fun parseDollarsToCents(raw: String): Long? {
-        val cleaned = raw.trim().replace(",", "").replace("$", "")
+    fun parsePesosToCents(raw: String, allowZero: Boolean = false): Long? {
+        val cleaned = raw.trim().replace(CURRENCY_STRIP_REGEX, "")
         if (cleaned.isEmpty()) return null
-        val parsed = cleaned.toDoubleOrNull() ?: return null
-        if (parsed <= 0.0 || parsed > 1_000_000_000.0) return null
-        val cents = (parsed * 100.0).roundToLong()
-        return if (cents > 0L) cents else null
+        val parsed = cleaned.toBigDecimalOrNull() ?: return null
+        if (parsed < BigDecimal.ZERO || parsed > MAX_PESOS) return null
+        if (!allowZero && parsed.compareTo(BigDecimal.ZERO) == 0) return null
+        val cents = try {
+            parsed.movePointRight(2).setScale(0, RoundingMode.HALF_UP).longValueExact()
+        } catch (_: ArithmeticException) {
+            return null
+        }
+        return if (allowZero && cents >= 0L) cents else if (cents > 0L) cents else null
     }
 
-    fun formatShortDate(millis: Long): String {
-        val sdf = SimpleDateFormat("MMM d", Locale.US)
-        return sdf.format(Date(millis))
-    }
+    fun parseDollarsToCents(raw: String): Long? = parsePesosToCents(raw, allowZero = false)
 
-    fun formatMediumDate(millis: Long): String {
-        val sdf = SimpleDateFormat("MMM d, yyyy", Locale.US)
-        return sdf.format(Date(millis))
-    }
+    fun formatShortDate(millis: Long): String = shortDateFormat.get()!!.format(Date(millis))
 
-    fun formatMonthYear(millis: Long): String {
-        val sdf = SimpleDateFormat("MMMM yyyy", Locale.US)
-        return sdf.format(Date(millis))
-    }
+    fun formatMediumDate(millis: Long): String = mediumDateFormat.get()!!.format(Date(millis))
+
+    fun formatMonthYear(millis: Long): String = monthYearFormat.get()!!.format(Date(millis))
 
     fun daysUntilDue(dueDateMillis: Long, nowMillis: Long = System.currentTimeMillis()): Long {
         val startToday = startOfDayMillis(nowMillis)
@@ -160,14 +176,18 @@ object LedgerFormatters {
         return TimeUnit.MILLISECONDS.toDays(startDue - startToday)
     }
 
-    fun formatDueStatus(dueDateMillis: Long, settled: Boolean): DueStatus {
+    fun formatDueStatus(
+        dueDateMillis: Long,
+        settled: Boolean,
+        nowMillis: Long = System.currentTimeMillis(),
+    ): DueStatus {
         if (settled) {
             return DueStatus(
                 label = "Settled",
                 urgency = DueUrgency.SETTLED,
             )
         }
-        val days = daysUntilDue(dueDateMillis)
+        val days = daysUntilDue(dueDateMillis, nowMillis)
         return when {
             days < 0L -> DueStatus(
                 label = if (days == -1L) "Overdue 1 day" else "Overdue ${abs(days)} days",

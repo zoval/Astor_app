@@ -141,7 +141,7 @@ class LedgerRepository(
 
             require(trimmedTitle.length in 1..120) { "Title must be 1 to 120 characters." }
             require(trimmedCounterparty.length in 1..100) { "Counterparty must be 1 to 100 characters." }
-            require(draft.totalAmountCents in 1L..100_000_000_000L) { "Amount must be greater than $0.00." }
+            require(draft.totalAmountCents in 1L..100_000_000_000L) { "Amount must be greater than ₱0.00." }
             require(trimmedNotes.length <= 500) { "Notes cannot exceed 500 characters." }
 
             val validReminderDays = if (draft.reminderDaysBefore in ALLOWED_REMINDER_DAYS) {
@@ -251,7 +251,7 @@ class LedgerRepository(
         return try {
             val uid = requireUserId(userId)
             require(draft.debtId.isNotBlank()) { "Debt ID is required." }
-            require(draft.amountCents in 1L..100_000_000_000L) { "Payment must be greater than $0.00." }
+            require(draft.amountCents in 1L..100_000_000_000L) { "Payment must be greater than ₱0.00." }
             require(draft.paidAtMillis > 0L) { "Payment date is invalid." }
             val trimmedNote = draft.note.trim()
             require(trimmedNote.length <= 300) { "Payment note cannot exceed 300 characters." }

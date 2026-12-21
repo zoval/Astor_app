@@ -185,7 +185,7 @@ class ReminderScheduler(private val context: Context) {
 
         val intent = Intent(appContext, ReminderReceiver::class.java).apply {
             putExtra(EXTRA_NOTIFICATION_ID, record.debtId.hashCode())
-            putExtra(EXTRA_TITLE, "${record.title} — $amountText")
+            putExtra(EXTRA_TITLE, "${record.title}: $amountText")
             putExtra(EXTRA_BODY, "$directionVerb on $dueText.")
         }
         return PendingIntent.getBroadcast(

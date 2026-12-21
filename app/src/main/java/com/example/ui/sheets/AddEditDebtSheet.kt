@@ -1,5 +1,13 @@
 package com.example.ui.sheets
 
+import androidx.compose.ui.tooling.preview.Preview
+import com.example.ui.preview.PreviewData
+import com.example.ui.theme.AstorTheme
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -8,6 +16,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -28,7 +37,6 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -58,7 +66,9 @@ import com.example.data.model.DebtCategory
 import com.example.data.model.DebtDirection
 import com.example.data.model.LedgerFormatters
 import com.example.data.repository.DebtDraft
+import com.example.ui.theme.AstorMotion
 import com.example.ui.theme.AstorThemeTokens
+import com.example.ui.theme.LocalReducedMotion
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -71,6 +81,7 @@ fun AddEditDebtSheet(
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val extended = AstorThemeTokens.extended
+    val reducedMotion = LocalReducedMotion.current
     val isEditing = existingDebt != null
 
     var direction by remember(existingDebt) {
@@ -118,17 +129,16 @@ fun AddEditDebtSheet(
         }
     }
 
-    ModalBottomSheet(
+    AstorModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        contentColor = MaterialTheme.colorScheme.onSurface,
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
                 .navigationBarsPadding()
+                .imePadding()
                 .padding(horizontal = 20.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
@@ -147,6 +157,22 @@ fun AddEditDebtSheet(
                     val selected = direction == option
                     val accent = if (option == DebtDirection.OWED_BY_ME) extended.owedByMe else extended.owedToMe
                     val container = if (option == DebtDirection.OWED_BY_ME) extended.owedByMeContainer else extended.owedToMeContainer
+                    val animColorSpec = if (reducedMotion) snap() else tween<androidx.compose.ui.graphics.Color>(180)
+                    val animatedContainer by animateColorAsState(
+                        targetValue = if (selected) container else MaterialTheme.colorScheme.surfaceContainer,
+                        animationSpec = animColorSpec,
+                        label = "direction_container",
+                    )
+                    val animatedBorder by animateColorAsState(
+                        targetValue = if (selected) accent else MaterialTheme.colorScheme.outlineVariant,
+                        animationSpec = animColorSpec,
+                        label = "direction_border",
+                    )
+                    val animatedLabel by animateColorAsState(
+                        targetValue = if (selected) accent else MaterialTheme.colorScheme.onSurfaceVariant,
+                        animationSpec = animColorSpec,
+                        label = "direction_label",
+                    )
 
                     Surface(
                         onClick = { direction = option },
@@ -155,10 +181,10 @@ fun AddEditDebtSheet(
                             .height(48.dp)
                             .testTag("direction_option_${option.name.lowercase()}"),
                         shape = RoundedCornerShape(12.dp),
-                        color = if (selected) container else MaterialTheme.colorScheme.surfaceContainer,
+                        color = animatedContainer,
                         border = BorderStroke(
                             width = if (selected) 1.5.dp else 1.dp,
-                            color = if (selected) accent else MaterialTheme.colorScheme.outlineVariant,
+                            color = animatedBorder,
                         ),
                     ) {
                         Row(
@@ -168,7 +194,7 @@ fun AddEditDebtSheet(
                             Text(
                                 text = option.displayLabel,
                                 style = MaterialTheme.typography.labelLarge,
-                                color = if (selected) accent else MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = animatedLabel,
                             )
                         }
                     }
@@ -214,7 +240,7 @@ fun AddEditDebtSheet(
                     value = totalAmountText,
                     onValueChange = { totalAmountText = it; validationError = null },
                     label = { Text("Total Amount") },
-                    prefix = { Text("$") },
+                    prefix = { Text("₱") },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     shape = RoundedCornerShape(12.dp),
@@ -229,7 +255,7 @@ fun AddEditDebtSheet(
                         value = initialPaidText,
                         onValueChange = { initialPaidText = it; validationError = null },
                         label = { Text("Already Paid") },
-                        prefix = { Text("$") },
+                        prefix = { Text("₱") },
                         placeholder = { Text("0.00") },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -322,58 +348,68 @@ fun AddEditDebtSheet(
                         }
                     }
 
-                    if (dueDateMillis != null) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "Payment Reminder",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                )
-                                Text(
-                                    text = "Local notification at 9:00 AM",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    AnimatedVisibility(
+                        visible = dueDateMillis != null,
+                        enter = AstorMotion.expandableSectionEnter(reducedMotion),
+                        exit = AstorMotion.expandableSectionExit(reducedMotion),
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Payment Reminder",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                    Text(
+                                        text = "Local notification at 9:00 AM",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                Switch(
+                                    checked = reminderEnabled,
+                                    onCheckedChange = { enabled ->
+                                        reminderEnabled = enabled
+                                        if (enabled) onRequestNotificationPermission()
+                                    },
+                                    modifier = Modifier.testTag("debt_reminder_switch"),
+                                    colors = SwitchDefaults.colors(
+                                        checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                                        checkedTrackColor = MaterialTheme.colorScheme.primary,
+                                    ),
                                 )
                             }
-                            Switch(
-                                checked = reminderEnabled,
-                                onCheckedChange = { enabled ->
-                                    reminderEnabled = enabled
-                                    if (enabled) onRequestNotificationPermission()
-                                },
-                                modifier = Modifier.testTag("debt_reminder_switch"),
-                                colors = SwitchDefaults.colors(
-                                    checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
-                                    checkedTrackColor = MaterialTheme.colorScheme.primary,
-                                ),
-                            )
-                        }
 
-                        if (reminderEnabled) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            AnimatedVisibility(
+                                visible = reminderEnabled,
+                                enter = AstorMotion.expandableSectionEnter(reducedMotion),
+                                exit = AstorMotion.expandableSectionExit(reducedMotion),
                             ) {
-                                listOf(0, 1, 3, 7).forEach { days ->
-                                    val selected = reminderDaysBefore == days
-                                    FilterChip(
-                                        selected = selected,
-                                        onClick = { reminderDaysBefore = days },
-                                        label = { Text(LedgerFormatters.reminderLeadLabel(days)) },
-                                        colors = FilterChipDefaults.filterChipColors(
-                                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                                            selectedLabelColor = extended.goldBright,
-                                            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                                            labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        ),
-                                    )
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    listOf(0, 1, 3, 7).forEach { days ->
+                                        val selected = reminderDaysBefore == days
+                                        FilterChip(
+                                            selected = selected,
+                                            onClick = { reminderDaysBefore = days },
+                                            label = { Text(LedgerFormatters.reminderLeadLabel(days)) },
+                                            colors = FilterChipDefaults.filterChipColors(
+                                                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                                selectedLabelColor = extended.goldBright,
+                                                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                                                labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            ),
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -394,9 +430,13 @@ fun AddEditDebtSheet(
                     .testTag("debt_notes_input"),
             )
 
-            if (validationError != null) {
+            AnimatedVisibility(
+                visible = validationError != null,
+                enter = AstorMotion.expandableSectionEnter(reducedMotion),
+                exit = AstorMotion.expandableSectionExit(reducedMotion),
+            ) {
                 Text(
-                    text = validationError!!,
+                    text = validationError.orEmpty(),
                     style = MaterialTheme.typography.bodySmall,
                     color = extended.owedByMe,
                 )
@@ -406,17 +446,17 @@ fun AddEditDebtSheet(
                 onClick = {
                     val trimmedTitle = title.trim()
                     val trimmedParty = counterparty.trim()
-                    val totalCents = LedgerFormatters.parseDollarsToCents(totalAmountText)
+                    val totalCents = LedgerFormatters.parsePesosToCents(totalAmountText)
                     val initialPaidCents = if (initialPaidText.isBlank()) {
                         0L
                     } else {
-                        LedgerFormatters.parseDollarsToCents(initialPaidText)
+                        LedgerFormatters.parsePesosToCents(initialPaidText, allowZero = true)
                     }
 
                     when {
                         trimmedTitle.isEmpty() -> validationError = "Please enter a title."
                         trimmedParty.isEmpty() -> validationError = "Please enter a person or institution."
-                        totalCents == null -> validationError = "Please enter a valid total amount greater than $0."
+                        totalCents == null -> validationError = "Please enter a valid total amount greater than ₱0."
                         initialPaidCents == null -> validationError = "Already paid amount must be a valid number."
                         !isEditing && initialPaidCents > totalCents -> validationError = "Already paid cannot exceed total amount."
                         else -> {
@@ -469,3 +509,31 @@ internal fun astorTextFieldColors() = OutlinedTextFieldDefaults.colors(
     focusedLabelColor = MaterialTheme.colorScheme.primary,
     unfocusedLabelColor = MaterialTheme.colorScheme.onSurfaceVariant,
 )
+
+@Preview(name = "Add debt", showBackground = true, backgroundColor = 0xFF050D0A)
+@Composable
+private fun PreviewAddDebtSheet() {
+    AstorTheme {
+        AddEditDebtSheet(
+            existingDebt = null,
+            isSaving = false,
+            onDismiss = {},
+            onRequestNotificationPermission = {},
+            onSave = {},
+        )
+    }
+}
+
+@Preview(name = "Edit debt", showBackground = true, backgroundColor = 0xFF050D0A)
+@Composable
+private fun PreviewEditDebtSheet() {
+    AstorTheme {
+        AddEditDebtSheet(
+            existingDebt = PreviewData.debtOwedByMe,
+            isSaving = false,
+            onDismiss = {},
+            onRequestNotificationPermission = {},
+            onSave = {},
+        )
+    }
+}

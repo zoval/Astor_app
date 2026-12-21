@@ -1,13 +1,14 @@
 package com.example.ui.components
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -38,7 +39,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -49,13 +50,18 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.model.Debt
 import com.example.data.model.DebtDirection
 import com.example.data.model.DueUrgency
 import com.example.data.model.LedgerFormatters
+import com.example.ui.preview.PreviewData
+import com.example.ui.theme.AstorMotion
+import com.example.ui.theme.AstorTheme
 import com.example.ui.theme.AstorThemeTokens
+import com.example.ui.theme.LocalReducedMotion
 
 /**
  * Signature Modern Old New York hero card with subtle emerald depth gradient
@@ -71,52 +77,58 @@ fun ArtDecoHeroCard(
     val goldColor = extended.goldAccent
     val hairlineColor = extended.goldHairline
 
+    val heroTop = extended.heroTop
+    val heroBottom = extended.heroBottom
+
     Box(
         modifier = modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(extended.heroTop, extended.heroBottom)
+            .drawWithCache {
+                val bgBrush = Brush.verticalGradient(
+                    colors = listOf(heroTop, heroBottom)
                 )
-            )
-            .border(1.dp, hairlineColor, shape)
-            .drawBehind {
                 val insetOuter = 10.dp.toPx()
                 val insetInner = 14.dp.toPx()
                 val bracketLen = 14.dp.toPx()
                 val stroke = 1.dp.toPx()
+                val outerGold = goldColor.copy(alpha = 0.55f)
+                val innerGold = goldColor.copy(alpha = 0.25f)
 
-                // Four Art Deco brass corner L-brackets
-                fun drawCorner(cx: Float, cy: Float, dx: Float, dy: Float, alpha: Float) {
-                    val color = goldColor.copy(alpha = alpha)
-                    drawLine(
-                        color = color,
-                        start = Offset(cx, cy),
-                        end = Offset(cx + dx * bracketLen, cy),
-                        strokeWidth = stroke
-                    )
-                    drawLine(
-                        color = color,
-                        start = Offset(cx, cy),
-                        end = Offset(cx, cy + dy * bracketLen),
-                        strokeWidth = stroke
-                    )
+                onDrawBehind {
+                    drawRect(brush = bgBrush)
+
+                    // Four Art Deco brass corner L-brackets
+                    fun drawCorner(cx: Float, cy: Float, dx: Float, dy: Float, color: Color) {
+                        drawLine(
+                            color = color,
+                            start = Offset(cx, cy),
+                            end = Offset(cx + dx * bracketLen, cy),
+                            strokeWidth = stroke
+                        )
+                        drawLine(
+                            color = color,
+                            start = Offset(cx, cy),
+                            end = Offset(cx, cy + dy * bracketLen),
+                            strokeWidth = stroke
+                        )
+                    }
+
+                    // Top-left
+                    drawCorner(insetOuter, insetOuter, 1f, 1f, outerGold)
+                    drawCorner(insetInner, insetInner, 1f, 1f, innerGold)
+                    // Top-right
+                    drawCorner(size.width - insetOuter, insetOuter, -1f, 1f, outerGold)
+                    drawCorner(size.width - insetInner, insetInner, -1f, 1f, innerGold)
+                    // Bottom-left
+                    drawCorner(insetOuter, size.height - insetOuter, 1f, -1f, outerGold)
+                    drawCorner(insetInner, size.height - insetInner, 1f, -1f, innerGold)
+                    // Bottom-right
+                    drawCorner(size.width - insetOuter, size.height - insetOuter, -1f, -1f, outerGold)
+                    drawCorner(size.width - insetInner, size.height - insetInner, -1f, -1f, innerGold)
                 }
-
-                // Top-left
-                drawCorner(insetOuter, insetOuter, 1f, 1f, 0.55f)
-                drawCorner(insetInner, insetInner, 1f, 1f, 0.25f)
-                // Top-right
-                drawCorner(size.width - insetOuter, insetOuter, -1f, 1f, 0.55f)
-                drawCorner(size.width - insetInner, insetInner, -1f, 1f, 0.25f)
-                // Bottom-left
-                drawCorner(insetOuter, size.height - insetOuter, 1f, -1f, 0.55f)
-                drawCorner(insetInner, size.height - insetInner, 1f, -1f, 0.25f)
-                // Bottom-right
-                drawCorner(size.width - insetOuter, size.height - insetOuter, -1f, -1f, 0.55f)
-                drawCorner(size.width - insetInner, size.height - insetInner, -1f, -1f, 0.25f)
             }
+            .border(1.dp, hairlineColor, shape)
             .padding(horizontal = 24.dp, vertical = 22.dp)
     ) {
         Column(
@@ -174,9 +186,10 @@ fun GoldProgressBar(
     settled: Boolean = false,
 ) {
     val extended = AstorThemeTokens.extended
+    val reducedMotion = LocalReducedMotion.current
     val animatedProgress by animateFloatAsState(
         targetValue = progress.coerceIn(0f, 1f),
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        animationSpec = if (reducedMotion) snap() else spring(stiffness = Spring.StiffnessMediumLow),
         label = "payoff_progress",
     )
 
@@ -213,14 +226,14 @@ fun DebtLedgerCard(
         direction == DebtDirection.OWED_BY_ME -> extended.owedByMe
         else -> extended.owedToMe
     }
+    val reducedMotion = LocalReducedMotion.current
     val dueStatus = debt.dueDateMillis?.let { LedgerFormatters.formatDueStatus(it, debt.settled) }
 
     Surface(
+        onClick = onClick,
         modifier = modifier
             .fillMaxWidth()
-            .testTag("debt_card_${debt.id}")
-            .clip(RoundedCornerShape(16.dp))
-            .clickable(onClick = onClick),
+            .testTag("debt_card_${debt.id}"),
         shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.surfaceContainer,
         border = BorderStroke(
@@ -277,18 +290,21 @@ fun DebtLedgerCard(
                 Spacer(Modifier.width(12.dp))
 
                 Column(horizontalAlignment = Alignment.End) {
-                    Text(
-                        text = if (debt.settled) {
-                            LedgerFormatters.formatCents(debt.totalAmountCents)
-                        } else {
-                            LedgerFormatters.formatCents(debt.remainingAmountCents)
-                        },
-                        style = MaterialTheme.typography.titleLarge.copy(
-                            fontFeatureSettings = "tnum"
-                        ),
-                        color = amountColor,
-                        maxLines = 1,
-                    )
+                    val displayAmountCents = if (debt.settled) debt.totalAmountCents else debt.remainingAmountCents
+                    AnimatedContent(
+                        targetState = displayAmountCents,
+                        transitionSpec = { AstorMotion.balanceRollTransform(reducedMotion) },
+                        label = "card_balance",
+                    ) { amountCents ->
+                        Text(
+                            text = LedgerFormatters.formatCents(amountCents),
+                            style = MaterialTheme.typography.titleLarge.copy(
+                                fontFeatureSettings = "tnum"
+                            ),
+                            color = amountColor,
+                            maxLines = 1,
+                        )
+                    }
                     Text(
                         text = if (debt.settled) "Paid in full" else "remaining",
                         style = MaterialTheme.typography.bodySmall,
@@ -472,3 +488,123 @@ fun AstorSectionHeader(
         }
     }
 }
+
+@Preview(name = "Art Deco Hero Card", showBackground = true, backgroundColor = 0xFF050D0A)
+@Composable
+private fun PreviewArtDecoHeroCard() {
+    AstorTheme {
+        Box(modifier = Modifier.padding(16.dp)) {
+            ArtDecoHeroCard {
+                Text(
+                    text = "NET POSITION",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = AstorThemeTokens.extended.goldAccent,
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = "-₱2,680.00",
+                    style = MaterialTheme.typography.displaySmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "3 active entries across your ledger",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+@Preview(name = "Direction Badges", showBackground = true, backgroundColor = 0xFF050D0A)
+@Composable
+private fun PreviewDirectionBadge() {
+    AstorTheme {
+        Row(
+            modifier = Modifier.padding(16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            DirectionBadge(direction = DebtDirection.OWED_BY_ME)
+            DirectionBadge(direction = DebtDirection.OWED_TO_ME)
+            DirectionBadge(direction = DebtDirection.OWED_BY_ME, settled = true)
+        }
+    }
+}
+
+@Preview(name = "Gold Progress Bars", showBackground = true, backgroundColor = 0xFF050D0A)
+@Composable
+private fun PreviewGoldProgressBar() {
+    AstorTheme {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            GoldProgressBar(progress = 0.4f, settled = false)
+            GoldProgressBar(progress = 1f, settled = true)
+        }
+    }
+}
+
+@Preview(name = "Debt Ledger Card - Active", showBackground = true, backgroundColor = 0xFF050D0A)
+@Composable
+private fun PreviewDebtLedgerCardActive() {
+    AstorTheme {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            DebtLedgerCard(
+                debt = PreviewData.debtOwedByMe,
+                onClick = {},
+                onQuickPay = {},
+            )
+            DebtLedgerCard(
+                debt = PreviewData.debtOwedToMe,
+                onClick = {},
+                onQuickPay = {},
+            )
+        }
+    }
+}
+
+@Preview(name = "Debt Ledger Card - Settled", showBackground = true, backgroundColor = 0xFF050D0A)
+@Composable
+private fun PreviewDebtLedgerCardSettled() {
+    AstorTheme {
+        Box(modifier = Modifier.padding(16.dp)) {
+            DebtLedgerCard(
+                debt = PreviewData.debtSettled,
+                onClick = {},
+            )
+        }
+    }
+}
+
+@Preview(name = "Empty Ledger State", showBackground = true, backgroundColor = 0xFF050D0A)
+@Composable
+private fun PreviewEmptyLedgerState() {
+    AstorTheme {
+        EmptyLedgerState(
+            title = "Your ledger is clear",
+            body = "Record a loan, shared bill, or personal IOU to start tracking balances.",
+            actionLabel = "Add first entry",
+            onAction = {},
+        )
+    }
+}
+
+@Preview(name = "Section Header", showBackground = true, backgroundColor = 0xFF050D0A)
+@Composable
+private fun PreviewAstorSectionHeader() {
+    AstorTheme {
+        Box(modifier = Modifier.padding(16.dp)) {
+            AstorSectionHeader(
+                title = "Upcoming & Overdue",
+                trailingText = "See all",
+                onTrailingClick = {},
+            )
+        }
+    }
+}
+

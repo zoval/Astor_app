@@ -1,7 +1,13 @@
 package com.example.ui.screens
 
+import androidx.compose.ui.tooling.preview.Preview
+import com.example.ui.preview.PreviewData
+import com.example.ui.theme.AstorTheme
+
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,9 +35,9 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -44,7 +50,9 @@ import com.example.ui.components.ArtDecoHeroCard
 import com.example.ui.components.AstorSectionHeader
 import com.example.ui.components.DebtLedgerCard
 import com.example.ui.components.EmptyLedgerState
+import com.example.ui.theme.AstorMotion
 import com.example.ui.theme.AstorThemeTokens
+import com.example.ui.theme.LocalReducedMotion
 import com.example.ui.viewmodel.LedgerFilter
 import com.example.ui.viewmodel.LedgerSnapshot
 import com.example.ui.viewmodel.UiState
@@ -61,6 +69,20 @@ fun DashboardScreen(
     onAddDebt: () -> Unit,
 ) {
     val extended = AstorThemeTokens.extended
+    val reducedMotion = LocalReducedMotion.current
+    val snapshotForSplit = (uiState as? UiState.Success)?.data
+    val (upcoming, remainingActive) = remember(snapshotForSplit) {
+        if (snapshotForSplit == null) {
+            emptyList<Debt>() to emptyList()
+        } else {
+            val topUpcoming = snapshotForSplit.upcomingDueDebts.take(4)
+            val topUpcomingIds = topUpcoming.mapTo(HashSet(topUpcoming.size)) { it.id }
+            val others = snapshotForSplit.activeDebts
+                .filterNot { it.id in topUpcomingIds }
+                .take(4)
+            topUpcoming to others
+        }
+    }
 
     Box(
         modifier = Modifier.fillMaxSize(),
@@ -78,7 +100,7 @@ fun DashboardScreen(
             ),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            item(key = "header") {
+            item(key = "header", contentType = "header") {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -130,7 +152,7 @@ fun DashboardScreen(
 
             when (uiState) {
                 is UiState.Loading -> {
-                    item(key = "loading") {
+                    item(key = "loading", contentType = "loading") {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -146,7 +168,7 @@ fun DashboardScreen(
                 }
 
                 is UiState.Error -> {
-                    item(key = "error") {
+                    item(key = "error", contentType = "error") {
                         Surface(
                             shape = RoundedCornerShape(16.dp),
                             color = extended.owedByMeContainer,
@@ -181,7 +203,7 @@ fun DashboardScreen(
                 is UiState.Success -> {
                     val snapshot = uiState.data
 
-                    item(key = "net_standing_hero") {
+                    item(key = "net_standing_hero", contentType = "hero") {
                         ArtDecoHeroCard {
                             Text(
                                 text = stringResource(R.string.label_net_standing),
@@ -189,16 +211,22 @@ fun DashboardScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                             Spacer(Modifier.height(8.dp))
-                            Text(
-                                text = LedgerFormatters.formatCents(
-                                    cents = snapshot.netStandingCents,
-                                    includePlusSign = snapshot.netStandingCents > 0L,
-                                ),
-                                style = MaterialTheme.typography.displayLarge,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                            AnimatedContent(
+                                targetState = snapshot.netStandingCents,
+                                transitionSpec = { AstorMotion.balanceRollTransform(reducedMotion) },
+                                label = "net_standing_roll",
+                            ) { netCents ->
+                                Text(
+                                    text = LedgerFormatters.formatCents(
+                                        cents = netCents,
+                                        includePlusSign = netCents > 0L,
+                                    ),
+                                    style = MaterialTheme.typography.displayLarge,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                             Spacer(Modifier.height(10.dp))
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -232,7 +260,7 @@ fun DashboardScreen(
                         }
                     }
 
-                    item(key = "direction_summary_row") {
+                    item(key = "direction_summary_row", contentType = "summary_row") {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -242,6 +270,7 @@ fun DashboardScreen(
                                 amountCents = snapshot.totalOwedByMeCents,
                                 accentColor = extended.owedByMe,
                                 subtitle = "Liabilities",
+                                reducedMotion = reducedMotion,
                                 onClick = { onOpenLedgerWithFilter(LedgerFilter.OWED_BY_ME) },
                                 modifier = Modifier
                                     .weight(1f)
@@ -252,6 +281,7 @@ fun DashboardScreen(
                                 amountCents = snapshot.totalOwedToMeCents,
                                 accentColor = extended.owedToMe,
                                 subtitle = "Receivables",
+                                reducedMotion = reducedMotion,
                                 onClick = { onOpenLedgerWithFilter(LedgerFilter.OWED_TO_ME) },
                                 modifier = Modifier
                                     .weight(1f)
@@ -261,7 +291,7 @@ fun DashboardScreen(
                     }
 
                     if (snapshot.debts.isEmpty()) {
-                        item(key = "empty_dashboard") {
+                        item(key = "empty_dashboard", contentType = "empty") {
                             EmptyLedgerState(
                                 title = stringResource(R.string.empty_ledger_title),
                                 body = stringResource(R.string.empty_ledger_body),
@@ -270,46 +300,56 @@ fun DashboardScreen(
                             )
                         }
                     } else {
-                        val upcoming = snapshot.upcomingDueDebts.take(4)
                         if (upcoming.isNotEmpty()) {
-                            item(key = "upcoming_header") {
+                            item(key = "upcoming_header", contentType = "section_header") {
                                 AstorSectionHeader(
                                     title = stringResource(R.string.section_upcoming_due),
                                     trailingText = "View All",
                                     onTrailingClick = { onOpenLedgerWithFilter(LedgerFilter.ALL) },
                                 )
                             }
-                            items(upcoming, key = { "upcoming_${it.id}" }) { debt ->
+                            items(
+                                items = upcoming,
+                                key = { "upcoming_${it.id}" },
+                                contentType = { "debt_card" },
+                            ) { debt ->
                                 DebtLedgerCard(
                                     debt = debt,
                                     onClick = { onOpenDebtDetail(debt.id) },
                                     onQuickPay = { onQuickPayDebt(debt) },
+                                    modifier = if (reducedMotion) Modifier else Modifier.animateItem(
+                                        placementSpec = spring(stiffness = Spring.StiffnessMediumLow)
+                                    ),
                                 )
                             }
                         }
 
-                        val remainingActive = snapshot.activeDebts
-                            .filterNot { candidate -> upcoming.any { it.id == candidate.id } }
-                            .take(4)
                         if (remainingActive.isNotEmpty()) {
-                            item(key = "active_header") {
+                            item(key = "active_header", contentType = "section_header") {
                                 AstorSectionHeader(
                                     title = stringResource(R.string.section_active_accounts),
                                     trailingText = "Full Ledger",
                                     onTrailingClick = { onOpenLedgerWithFilter(LedgerFilter.ALL) },
                                 )
                             }
-                            items(remainingActive, key = { "active_${it.id}" }) { debt ->
+                            items(
+                                items = remainingActive,
+                                key = { "active_${it.id}" },
+                                contentType = { "debt_card" },
+                            ) { debt ->
                                 DebtLedgerCard(
                                     debt = debt,
                                     onClick = { onOpenDebtDetail(debt.id) },
                                     onQuickPay = { onQuickPayDebt(debt) },
+                                    modifier = if (reducedMotion) Modifier else Modifier.animateItem(
+                                        placementSpec = spring(stiffness = Spring.StiffnessMediumLow)
+                                    ),
                                 )
                             }
                         }
 
                         if (snapshot.activeDebts.isEmpty() && snapshot.settledDebts.isNotEmpty()) {
-                            item(key = "all_settled_banner") {
+                            item(key = "all_settled_banner", contentType = "settled_banner") {
                                 Surface(
                                     shape = RoundedCornerShape(16.dp),
                                     color = MaterialTheme.colorScheme.primaryContainer,
@@ -345,13 +385,13 @@ private fun SummaryDirectionCard(
     amountCents: Long,
     accentColor: Color,
     subtitle: String,
+    reducedMotion: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Surface(
-        modifier = modifier
-            .clip(RoundedCornerShape(16.dp))
-            .clickable(onClick = onClick),
+        onClick = onClick,
+        modifier = modifier,
         shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.surfaceContainer,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
@@ -367,15 +407,21 @@ private fun SummaryDirectionCard(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(Modifier.height(8.dp))
-            Text(
-                text = LedgerFormatters.formatCents(amountCents),
-                style = MaterialTheme.typography.headlineSmall.copy(
-                    fontFeatureSettings = "tnum"
-                ),
-                color = accentColor,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            AnimatedContent(
+                targetState = amountCents,
+                transitionSpec = { AstorMotion.balanceRollTransform(reducedMotion) },
+                label = "summary_card_balance",
+            ) { cents ->
+                Text(
+                    text = LedgerFormatters.formatCents(cents),
+                    style = MaterialTheme.typography.headlineSmall.copy(
+                        fontFeatureSettings = "tnum"
+                    ),
+                    color = accentColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
             Spacer(Modifier.height(4.dp))
             Text(
                 text = subtitle,
@@ -383,5 +429,22 @@ private fun SummaryDirectionCard(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+    }
+}
+
+@Preview(showBackground = true, backgroundColor = 0xFF050D0A)
+@Composable
+private fun PreviewDashboardScreen() {
+    AstorTheme {
+        DashboardScreen(
+            uiState = UiState.Success(PreviewData.snapshot),
+            userInitial = "A",
+            onRetry = {},
+            onOpenAccountSheet = {},
+            onOpenLedgerWithFilter = {},
+            onOpenDebtDetail = {},
+            onQuickPayDebt = {},
+            onAddDebt = {},
+        )
     }
 }

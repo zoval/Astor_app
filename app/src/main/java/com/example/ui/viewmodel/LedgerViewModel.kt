@@ -58,43 +58,44 @@ data class LedgerSnapshot(
     val debts: List<Debt> = emptyList(),
     val payments: List<Payment> = emptyList(),
 ) {
-    val activeDebts: List<Debt>
-        get() = debts.filter { !it.settled }
+    val activeDebts: List<Debt> = debts.filter { !it.settled }
 
-    val settledDebts: List<Debt>
-        get() = debts.filter { it.settled }
+    val settledDebts: List<Debt> = debts.filter { it.settled }
 
-    val totalOwedByMeCents: Long
-        get() = activeDebts
-            .filter { it.directionEnum == DebtDirection.OWED_BY_ME }
-            .sumOf { it.remainingAmountCents }
+    val totalOwedByMeCents: Long = activeDebts
+        .filter { it.directionEnum == DebtDirection.OWED_BY_ME }
+        .sumOf { it.remainingAmountCents }
 
-    val totalOwedToMeCents: Long
-        get() = activeDebts
-            .filter { it.directionEnum == DebtDirection.OWED_TO_ME }
-            .sumOf { it.remainingAmountCents }
+    val totalOwedToMeCents: Long = activeDebts
+        .filter { it.directionEnum == DebtDirection.OWED_TO_ME }
+        .sumOf { it.remainingAmountCents }
 
-    val netStandingCents: Long
-        get() = totalOwedToMeCents - totalOwedByMeCents
+    val netStandingCents: Long = totalOwedToMeCents - totalOwedByMeCents
 
-    val upcomingDueDebts: List<Debt>
-        get() = activeDebts
-            .filter { it.dueDateMillis != null }
-            .sortedBy { it.dueDateMillis ?: Long.MAX_VALUE }
+    val upcomingDueDebts: List<Debt> = activeDebts
+        .filter { it.dueDateMillis != null }
+        .sortedBy { it.dueDateMillis ?: Long.MAX_VALUE }
 
-    val overdueCount: Int
-        get() = upcomingDueDebts.count { debt ->
+    val activeReminderCount: Int =
+        activeDebts.count { it.reminderEnabled && it.dueDateMillis != null }
+
+    private val debtsById: Map<String, Debt> = debts.associateBy { it.id }
+
+    private val paymentsByDebtId: Map<String, List<Payment>> = payments.groupBy { it.debtId }
+
+    fun overdueCount(nowMillis: Long = System.currentTimeMillis()): Int =
+        upcomingDueDebts.count { debt ->
             val due = debt.dueDateMillis ?: return@count false
-            LedgerFormatters.daysUntilDue(due) < 0L
+            LedgerFormatters.daysUntilDue(due, nowMillis) < 0L
         }
 
-    val activeReminderCount: Int
-        get() = activeDebts.count { it.reminderEnabled && it.dueDateMillis != null }
+    val overdueCount: Int
+        get() = overdueCount()
 
-    fun debtById(id: String): Debt? = debts.firstOrNull { it.id == id }
+    fun debtById(id: String): Debt? = debtsById[id]
 
     fun paymentsForDebt(debtId: String): List<Payment> =
-        payments.filter { it.debtId == debtId }
+        paymentsByDebtId[debtId].orEmpty()
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -240,7 +241,7 @@ class LedgerViewModel(
                 onSuccess = { becameSettled ->
                     if (becameSettled) {
                         reminderScheduler.cancelReminder(draft.debtId)
-                        _messages.emit("Payment logged — account settled in full.")
+                        _messages.emit("Payment logged: account settled in full.")
                     } else {
                         val formatted = LedgerFormatters.formatCents(draft.amountCents)
                         _messages.emit("Recorded $formatted payment.")
