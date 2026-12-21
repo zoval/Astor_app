@@ -294,6 +294,7 @@ fun DebtLedgerCard(
                     AnimatedContent(
                         targetState = displayAmountCents,
                         transitionSpec = { AstorMotion.balanceRollTransform(reducedMotion) },
+                        contentAlignment = Alignment.CenterEnd,
                         label = "card_balance",
                     ) { amountCents ->
                         Text(

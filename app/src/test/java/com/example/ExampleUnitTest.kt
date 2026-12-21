@@ -13,6 +13,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Test
 import java.util.Calendar
+import java.util.TimeZone
 
 class ExampleUnitTest {
 
@@ -30,9 +31,11 @@ class ExampleUnitTest {
   fun parsePesosToCents_parsesValidFormatsAndRejectsEdgeCases() {
     assertEquals(150_000L, LedgerFormatters.parsePesosToCents("1500"))
     assertEquals(150_025L, LedgerFormatters.parsePesosToCents("₱1,500.25"))
+    assertEquals(150_025L, LedgerFormatters.parsePesosToCents("₱ 1,500.25"))
+    assertEquals(25_050L, LedgerFormatters.parsePesosToCents("250.50 PHP"))
     assertEquals(25_050L, LedgerFormatters.parsePesosToCents("PHP 250.50"))
     assertEquals(10_000L, LedgerFormatters.parsePesosToCents("php 99.995"))
-    assertEquals(50_000L, LedgerFormatters.parseDollarsToCents("$500"))
+    assertEquals(50_000L, LedgerFormatters.parsePesosToCents("$500"))
 
     // Zero handling
     assertNull(LedgerFormatters.parsePesosToCents("0"))
@@ -40,15 +43,39 @@ class ExampleUnitTest {
     assertEquals(0L, LedgerFormatters.parsePesosToCents("0", allowZero = true))
     assertEquals(0L, LedgerFormatters.parsePesosToCents("0.00", allowZero = true))
 
-    // Malformed, NaN, negative, suffix, overflow
+    // Malformed, NaN, negative, scientific notation, mid-string currency, suffix, overflow
     assertNull(LedgerFormatters.parsePesosToCents(""))
     assertNull(LedgerFormatters.parsePesosToCents("   "))
     assertNull(LedgerFormatters.parsePesosToCents("-10"))
     assertNull(LedgerFormatters.parsePesosToCents("NaN"))
     assertNull(LedgerFormatters.parsePesosToCents("Infinity"))
+    assertNull(LedgerFormatters.parsePesosToCents("1e5"))
+    assertNull(LedgerFormatters.parsePesosToCents("1e-99999999"))
+    assertNull(LedgerFormatters.parsePesosToCents("12php34"))
+    assertNull(LedgerFormatters.parsePesosToCents("10$50"))
+    assertNull(LedgerFormatters.parsePesosToCents("1.1234567"))
     assertNull(LedgerFormatters.parsePesosToCents("100d"))
     assertNull(LedgerFormatters.parsePesosToCents("100f"))
     assertNull(LedgerFormatters.parsePesosToCents("999999999999"))
+  }
+
+  @Test
+  fun formatMediumDate_reflectsDefaultTimeZoneChanges() {
+    val originalTimeZone = TimeZone.getDefault()
+    val earlyUtcMillis = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
+      clear()
+      set(2026, Calendar.DECEMBER, 21, 2, 0, 0)
+    }.timeInMillis
+
+    try {
+      TimeZone.setDefault(TimeZone.getTimeZone("UTC"))
+      assertEquals("Dec 21, 2026", LedgerFormatters.formatMediumDate(earlyUtcMillis))
+
+      TimeZone.setDefault(TimeZone.getTimeZone("Pacific/Honolulu"))
+      assertEquals("Dec 20, 2026", LedgerFormatters.formatMediumDate(earlyUtcMillis))
+    } finally {
+      TimeZone.setDefault(originalTimeZone)
+    }
   }
 
   @Test

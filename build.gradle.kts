@@ -7,10 +7,3 @@ plugins {
   alias(libs.plugins.google.services) apply false
 }
 
-allprojects {
-  tasks.register("classes") {
-    description = "Assembles classes for this project."
-    dependsOn(tasks.matching { it.name == "compileDebugSources" })
-  }
-}
-

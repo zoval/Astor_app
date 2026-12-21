@@ -1,9 +1,5 @@
 package com.example.ui.screens
 
-import androidx.compose.ui.tooling.preview.Preview
-import com.example.ui.preview.PreviewData
-import com.example.ui.theme.AstorTheme
-
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
@@ -49,24 +45,27 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.model.DebtDirection
 import com.example.data.model.LedgerFormatters
 import com.example.data.model.Payment
 import com.example.ui.components.EmptyLedgerState
+import com.example.ui.preview.PreviewData
 import com.example.ui.theme.AstorMotion
+import com.example.ui.theme.AstorTheme
 import com.example.ui.theme.AstorThemeTokens
 import com.example.ui.theme.LocalReducedMotion
 import com.example.ui.viewmodel.HistoryFilter
 import com.example.ui.viewmodel.LedgerSnapshot
 import com.example.ui.viewmodel.UiState
 
-private enum class HistoryContentKind {
-    LOADING,
-    ERROR,
-    EMPTY,
-    LIST,
+private sealed interface HistoryContentState {
+    data object Loading : HistoryContentState
+    data class Error(val message: String) : HistoryContentState
+    data object Empty : HistoryContentState
+    data class ListContent(val monthGroups: List<MonthPaymentGroup>) : HistoryContentState
 }
 
 private data class MonthPaymentGroup(
@@ -74,6 +73,27 @@ private data class MonthPaymentGroup(
     val totalCents: Long,
     val payments: List<Payment>,
 )
+
+private fun groupPaymentsByMonth(
+    payments: List<Payment>,
+    filter: HistoryFilter,
+): List<MonthPaymentGroup> =
+    payments
+        .filter { payment ->
+            when (filter) {
+                HistoryFilter.ALL -> true
+                HistoryFilter.PAID_OUT -> payment.directionEnum == DebtDirection.OWED_BY_ME
+                HistoryFilter.RECEIVED -> payment.directionEnum == DebtDirection.OWED_TO_ME
+            }
+        }
+        .groupBy { LedgerFormatters.formatMonthYear(it.paidAtMillis) }
+        .map { (monthLabel, monthPayments) ->
+            MonthPaymentGroup(
+                label = monthLabel,
+                totalCents = monthPayments.sumOf { it.amountCents },
+                payments = monthPayments,
+            )
+        }
 
 @Composable
 fun PaymentHistoryScreen(
@@ -193,39 +213,29 @@ fun PaymentHistoryScreen(
                 if (paymentsSource == null) {
                     emptyList()
                 } else {
-                    paymentsSource
-                        .filter { payment ->
-                            when (selectedFilter) {
-                                HistoryFilter.ALL -> true
-                                HistoryFilter.PAID_OUT -> payment.directionEnum == DebtDirection.OWED_BY_ME
-                                HistoryFilter.RECEIVED -> payment.directionEnum == DebtDirection.OWED_TO_ME
-                            }
-                        }
-                        .groupBy { LedgerFormatters.formatMonthYear(it.paidAtMillis) }
-                        .map { (monthLabel, monthPayments) ->
-                            MonthPaymentGroup(
-                                label = monthLabel,
-                                totalCents = monthPayments.sumOf { it.amountCents },
-                                payments = monthPayments,
-                            )
-                        }
+                    groupPaymentsByMonth(payments = paymentsSource, filter = selectedFilter)
                 }
             }
 
-            val contentKind = when (uiState) {
-                is UiState.Loading -> HistoryContentKind.LOADING
-                is UiState.Error -> HistoryContentKind.ERROR
-                is UiState.Success -> if (monthGroups.isEmpty()) HistoryContentKind.EMPTY else HistoryContentKind.LIST
+            val contentState: HistoryContentState = when (uiState) {
+                is UiState.Loading -> HistoryContentState.Loading
+                is UiState.Error -> HistoryContentState.Error(uiState.message)
+                is UiState.Success -> if (monthGroups.isEmpty()) {
+                    HistoryContentState.Empty
+                } else {
+                    HistoryContentState.ListContent(monthGroups)
+                }
             }
 
             AnimatedContent(
-                targetState = contentKind,
+                targetState = contentState,
                 transitionSpec = { AstorMotion.stateContentTransform(reducedMotion) },
+                contentKey = { it::class },
                 label = "history_content_state",
                 modifier = Modifier.weight(1f),
-            ) { kind ->
-                when (kind) {
-                    HistoryContentKind.LOADING -> {
+            ) { state ->
+                when (state) {
+                    HistoryContentState.Loading -> {
                         Box(
                             modifier = Modifier.fillMaxSize(),
                             contentAlignment = Alignment.Center,
@@ -234,8 +244,7 @@ fun PaymentHistoryScreen(
                         }
                     }
 
-                    HistoryContentKind.ERROR -> {
-                        val message = (uiState as? UiState.Error)?.message.orEmpty()
+                    is HistoryContentState.Error -> {
                         Surface(
                             shape = RoundedCornerShape(16.dp),
                             color = extended.owedByMeContainer,
@@ -249,7 +258,7 @@ fun PaymentHistoryScreen(
                                 verticalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
                                 Text(
-                                    text = message,
+                                    text = state.message,
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurface,
                                 )
@@ -260,14 +269,14 @@ fun PaymentHistoryScreen(
                         }
                     }
 
-                    HistoryContentKind.EMPTY -> {
+                    HistoryContentState.Empty -> {
                         EmptyLedgerState(
                             title = stringResource(R.string.empty_history_title),
                             body = stringResource(R.string.empty_history_body),
                         )
                     }
 
-                    HistoryContentKind.LIST -> {
+                    is HistoryContentState.ListContent -> {
                         LazyColumn(
                             modifier = Modifier.fillMaxSize(),
                             contentPadding = PaddingValues(
@@ -278,7 +287,7 @@ fun PaymentHistoryScreen(
                             ),
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            monthGroups.forEach { group ->
+                            state.monthGroups.forEach { group ->
                                 item(
                                     key = "month_${group.label}",
                                     contentType = "month_header",

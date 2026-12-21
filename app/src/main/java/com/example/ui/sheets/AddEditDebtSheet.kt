@@ -1,9 +1,5 @@
 package com.example.ui.sheets
 
-import androidx.compose.ui.tooling.preview.Preview
-import com.example.ui.preview.PreviewData
-import com.example.ui.theme.AstorTheme
-
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.snap
@@ -55,10 +51,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.model.Debt
@@ -66,9 +64,12 @@ import com.example.data.model.DebtCategory
 import com.example.data.model.DebtDirection
 import com.example.data.model.LedgerFormatters
 import com.example.data.repository.DebtDraft
+import com.example.ui.preview.PreviewData
 import com.example.ui.theme.AstorMotion
+import com.example.ui.theme.AstorTheme
 import com.example.ui.theme.AstorThemeTokens
 import com.example.ui.theme.LocalReducedMotion
+import com.example.ui.theme.rememberLastNonNullText
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -157,7 +158,7 @@ fun AddEditDebtSheet(
                     val selected = direction == option
                     val accent = if (option == DebtDirection.OWED_BY_ME) extended.owedByMe else extended.owedToMe
                     val container = if (option == DebtDirection.OWED_BY_ME) extended.owedByMeContainer else extended.owedToMeContainer
-                    val animColorSpec = if (reducedMotion) snap() else tween<androidx.compose.ui.graphics.Color>(180)
+                    val animColorSpec = if (reducedMotion) snap() else tween<Color>(AstorMotion.DURATION_FAST)
                     val animatedContainer by animateColorAsState(
                         targetValue = if (selected) container else MaterialTheme.colorScheme.surfaceContainer,
                         animationSpec = animColorSpec,
@@ -430,13 +431,14 @@ fun AddEditDebtSheet(
                     .testTag("debt_notes_input"),
             )
 
+            val displayedError = rememberLastNonNullText(validationError)
             AnimatedVisibility(
                 visible = validationError != null,
                 enter = AstorMotion.expandableSectionEnter(reducedMotion),
                 exit = AstorMotion.expandableSectionExit(reducedMotion),
             ) {
                 Text(
-                    text = validationError.orEmpty(),
+                    text = displayedError,
                     style = MaterialTheme.typography.bodySmall,
                     color = extended.owedByMe,
                 )

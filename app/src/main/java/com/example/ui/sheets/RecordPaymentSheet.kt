@@ -1,9 +1,5 @@
 package com.example.ui.sheets
 
-import androidx.compose.ui.tooling.preview.Preview
-import com.example.ui.preview.PreviewData
-import com.example.ui.theme.AstorTheme
-
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
@@ -51,15 +47,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.model.Debt
 import com.example.data.model.LedgerFormatters
 import com.example.data.model.PaymentMethod
 import com.example.data.repository.PaymentDraft
+import com.example.ui.preview.PreviewData
 import com.example.ui.theme.AstorMotion
+import com.example.ui.theme.AstorTheme
 import com.example.ui.theme.AstorThemeTokens
 import com.example.ui.theme.LocalReducedMotion
+import com.example.ui.theme.rememberLastNonNullText
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -271,13 +271,14 @@ fun RecordPaymentSheet(
                     .testTag("payment_note_input"),
             )
 
+            val displayedError = rememberLastNonNullText(errorMessage)
             AnimatedVisibility(
                 visible = errorMessage != null,
                 enter = AstorMotion.expandableSectionEnter(reducedMotion),
                 exit = AstorMotion.expandableSectionExit(reducedMotion),
             ) {
                 Text(
-                    text = errorMessage.orEmpty(),
+                    text = displayedError,
                     style = MaterialTheme.typography.bodySmall,
                     color = extended.owedByMe,
                 )

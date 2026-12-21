@@ -13,8 +13,9 @@ import java.util.concurrent.TimeUnit
  * None of these objects touch Firebase, so they are safe to use in layoutlib.
  */
 internal object PreviewData {
-    private val now = System.currentTimeMillis()
-    private fun daysFromNow(days: Int) = now + TimeUnit.DAYS.toMillis(days.toLong())
+    // Fixed reference timestamp (2026-12-21T12:00:00Z) for deterministic previews and UI tests.
+    private const val REFERENCE_MILLIS = 1_797_854_400_000L
+    private fun daysFromNow(days: Int) = REFERENCE_MILLIS + TimeUnit.DAYS.toMillis(days.toLong())
 
     val debtOwedByMe = Debt(
         id = "debt_1",
