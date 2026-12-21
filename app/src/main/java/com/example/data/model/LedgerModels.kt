@@ -13,6 +13,7 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
 import java.util.concurrent.TimeUnit
 import kotlin.math.abs
 
@@ -108,22 +109,24 @@ data class Payment(
 }
 
 object LedgerFormatters {
-    private val CURRENCY_STRIP_REGEX = Regex("[₱$,\\s]|(?i)php")
+    private val LEADING_CURRENCY_REGEX = Regex("^(?:(?i)php|[₱$])\\s*")
+    private val TRAILING_CURRENCY_REGEX = Regex("\\s*(?:(?i)php|[₱$])$")
+    private val PLAIN_DECIMAL_REGEX = Regex("^(?:\\d+(?:\\.\\d{1,6})?|\\.\\d{1,6})$")
     private val MAX_PESOS = BigDecimal("1000000000")
 
-    private val phpCurrencyFormat: ThreadLocal<DecimalFormat> = ThreadLocal.withInitial {
+    private val phpCurrencyFormat: ThreadLocal<DecimalFormat> = threadLocal {
         DecimalFormat("₱#,##0.00", DecimalFormatSymbols(Locale.US))
     }
 
-    private val shortDateFormat: ThreadLocal<SimpleDateFormat> = ThreadLocal.withInitial {
+    private val shortDateFormat: ThreadLocal<SimpleDateFormat> = threadLocal {
         SimpleDateFormat("MMM d", Locale.US)
     }
 
-    private val mediumDateFormat: ThreadLocal<SimpleDateFormat> = ThreadLocal.withInitial {
+    private val mediumDateFormat: ThreadLocal<SimpleDateFormat> = threadLocal {
         SimpleDateFormat("MMM d, yyyy", Locale.US)
     }
 
-    private val monthYearFormat: ThreadLocal<SimpleDateFormat> = ThreadLocal.withInitial {
+    private val monthYearFormat: ThreadLocal<SimpleDateFormat> = threadLocal {
         SimpleDateFormat("MMMM yyyy", Locale.US)
     }
 
@@ -149,8 +152,11 @@ object LedgerFormatters {
     }
 
     fun parsePesosToCents(raw: String, allowZero: Boolean = false): Long? {
-        val cleaned = raw.trim().replace(CURRENCY_STRIP_REGEX, "")
-        if (cleaned.isEmpty()) return null
+        val cleaned = raw.trim()
+            .replace(LEADING_CURRENCY_REGEX, "")
+            .replace(TRAILING_CURRENCY_REGEX, "")
+            .replace(",", "")
+        if (!PLAIN_DECIMAL_REGEX.matches(cleaned)) return null
         val parsed = cleaned.toBigDecimalOrNull() ?: return null
         if (parsed < BigDecimal.ZERO || parsed > MAX_PESOS) return null
         if (!allowZero && parsed.compareTo(BigDecimal.ZERO) == 0) return null
@@ -162,13 +168,21 @@ object LedgerFormatters {
         return if (allowZero && cents >= 0L) cents else if (cents > 0L) cents else null
     }
 
-    fun parseDollarsToCents(raw: String): Long? = parsePesosToCents(raw, allowZero = false)
+    fun formatShortDate(millis: Long): String = formatDate(shortDateFormat, millis)
 
-    fun formatShortDate(millis: Long): String = shortDateFormat.get()!!.format(Date(millis))
+    fun formatMediumDate(millis: Long): String = formatDate(mediumDateFormat, millis)
 
-    fun formatMediumDate(millis: Long): String = mediumDateFormat.get()!!.format(Date(millis))
+    fun formatMonthYear(millis: Long): String = formatDate(monthYearFormat, millis)
 
-    fun formatMonthYear(millis: Long): String = monthYearFormat.get()!!.format(Date(millis))
+    private fun formatDate(formatter: ThreadLocal<SimpleDateFormat>, millis: Long): String =
+        formatter.get()!!.apply {
+            timeZone = TimeZone.getDefault()
+        }.format(Date(millis))
+
+    private fun <T> threadLocal(create: () -> T): ThreadLocal<T> =
+        object : ThreadLocal<T>() {
+            override fun initialValue(): T = create()
+        }
 
     fun daysUntilDue(dueDateMillis: Long, nowMillis: Long = System.currentTimeMillis()): Long {
         val startToday = startOfDayMillis(nowMillis)

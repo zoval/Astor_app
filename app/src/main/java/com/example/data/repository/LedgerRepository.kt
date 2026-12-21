@@ -89,17 +89,7 @@ class LedgerRepository(
                             .thenByDescending { it.updatedAt?.toDate()?.time ?: 0L }
                     )
                 }
-                .catch { error ->
-                    val firestoreError = generateSequence(error) { it.cause }
-                        .filterIsInstance<FirebaseFirestoreException>()
-                        .firstOrNull()
-                    if (firestoreError == null && error is CancellationException) throw error
-                    val exceptionToLog = firestoreError ?: (error as? Exception)
-                    if (exceptionToLog != null && auth.currentUser?.uid == uid) {
-                        handleFirestoreError(exceptionToLog, OperationType.LIST, path)
-                    }
-                    throw error
-                }
+                .catchListErrors(uid, path)
         )
     }
 
@@ -116,19 +106,25 @@ class LedgerRepository(
                         DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
                     )
                 }
-                .catch { error ->
-                    val firestoreError = generateSequence(error) { it.cause }
-                        .filterIsInstance<FirebaseFirestoreException>()
-                        .firstOrNull()
-                    if (firestoreError == null && error is CancellationException) throw error
-                    val exceptionToLog = firestoreError ?: (error as? Exception)
-                    if (exceptionToLog != null && auth.currentUser?.uid == uid) {
-                        handleFirestoreError(exceptionToLog, OperationType.LIST, path)
-                    }
-                    throw error
-                }
+                .catchListErrors(uid, path)
         )
     }
+
+    private fun <T> Flow<T>.catchListErrors(uid: String, path: String): Flow<T> =
+        catch { error ->
+            val firestoreError = generateSequence(error) { it.cause }
+                .filterIsInstance<FirebaseFirestoreException>()
+                .firstOrNull()
+            if (firestoreError == null && error is CancellationException) throw error
+            // Signing out immediately revokes Firestore read access; complete cleanly so
+            // the exiting screen does not flash an error banner during sign-out fade-out.
+            if (auth.currentUser?.uid != uid) return@catch
+            val exceptionToLog = firestoreError ?: (error as? Exception)
+            if (exceptionToLog != null) {
+                handleFirestoreError(exceptionToLog, OperationType.LIST, path)
+            }
+            throw error
+        }
 
     suspend fun saveDebt(userId: String, draft: DebtDraft): Result<String> {
         val isCreate = draft.id.isNullOrBlank()

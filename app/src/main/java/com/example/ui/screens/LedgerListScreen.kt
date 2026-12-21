@@ -1,9 +1,5 @@
 package com.example.ui.screens
 
-import androidx.compose.ui.tooling.preview.Preview
-import com.example.ui.preview.PreviewData
-import com.example.ui.theme.AstorTheme
-
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
@@ -58,13 +54,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.model.Debt
 import com.example.data.model.DebtDirection
 import com.example.ui.components.DebtLedgerCard
 import com.example.ui.components.EmptyLedgerState
+import com.example.ui.preview.PreviewData
 import com.example.ui.theme.AstorMotion
+import com.example.ui.theme.AstorTheme
 import com.example.ui.theme.AstorThemeTokens
 import com.example.ui.theme.LocalReducedMotion
 import com.example.ui.viewmodel.LedgerFilter
@@ -72,11 +71,46 @@ import com.example.ui.viewmodel.LedgerSnapshot
 import com.example.ui.viewmodel.LedgerSort
 import com.example.ui.viewmodel.UiState
 
-private enum class LedgerContentKind {
-    LOADING,
-    ERROR,
-    EMPTY,
-    LIST,
+private sealed interface LedgerContentState {
+    data object Loading : LedgerContentState
+    data class Error(val message: String) : LedgerContentState
+    data class Empty(val hasSearchQuery: Boolean, val filterLabel: String) : LedgerContentState
+    data class ListContent(val debts: List<Debt>) : LedgerContentState
+}
+
+private fun filterAndSortDebts(
+    debts: List<Debt>,
+    filter: LedgerFilter,
+    sort: LedgerSort,
+    searchQuery: String,
+): List<Debt> {
+    val query = searchQuery.trim().lowercase()
+    val filtered = debts.filter { debt ->
+        val matchesFilter = when (filter) {
+            LedgerFilter.ALL -> true
+            LedgerFilter.OWED_BY_ME -> !debt.settled && debt.directionEnum == DebtDirection.OWED_BY_ME
+            LedgerFilter.OWED_TO_ME -> !debt.settled && debt.directionEnum == DebtDirection.OWED_TO_ME
+            LedgerFilter.SETTLED -> debt.settled
+        }
+        val matchesQuery = query.isEmpty() ||
+            debt.title.lowercase().contains(query) ||
+            debt.counterparty.lowercase().contains(query) ||
+            debt.notes.lowercase().contains(query)
+        matchesFilter && matchesQuery
+    }
+    return when (sort) {
+        LedgerSort.DUE_DATE -> filtered.sortedWith(
+            compareBy<Debt> { it.settled }
+                .thenBy { it.dueDateMillis ?: Long.MAX_VALUE }
+        )
+        LedgerSort.HIGHEST_BALANCE -> filtered.sortedWith(
+            compareBy<Debt> { it.settled }
+                .thenByDescending { it.remainingAmountCents }
+        )
+        LedgerSort.RECENT -> filtered.sortedByDescending {
+            it.updatedAt?.toDate()?.time ?: it.createdAt?.toDate()?.time ?: 0L
+        }
+    }
 }
 
 @Composable
@@ -263,53 +297,37 @@ fun LedgerListScreen(
                 if (debtsSource == null) {
                     emptyList()
                 } else {
-                    val query = searchQuery.trim().lowercase()
-                    debtsSource
-                        .filter { debt ->
-                            val matchesFilter = when (selectedFilter) {
-                                LedgerFilter.ALL -> true
-                                LedgerFilter.OWED_BY_ME -> !debt.settled && debt.directionEnum == DebtDirection.OWED_BY_ME
-                                LedgerFilter.OWED_TO_ME -> !debt.settled && debt.directionEnum == DebtDirection.OWED_TO_ME
-                                LedgerFilter.SETTLED -> debt.settled
-                            }
-                            val matchesQuery = query.isEmpty() ||
-                                debt.title.lowercase().contains(query) ||
-                                debt.counterparty.lowercase().contains(query) ||
-                                debt.notes.lowercase().contains(query)
-                            matchesFilter && matchesQuery
-                        }
-                        .let { list ->
-                            when (selectedSort) {
-                                LedgerSort.DUE_DATE -> list.sortedWith(
-                                    compareBy<Debt> { it.settled }
-                                        .thenBy { it.dueDateMillis ?: Long.MAX_VALUE }
-                                )
-                                LedgerSort.HIGHEST_BALANCE -> list.sortedWith(
-                                    compareBy<Debt> { it.settled }
-                                        .thenByDescending { it.remainingAmountCents }
-                                )
-                                LedgerSort.RECENT -> list.sortedByDescending {
-                                    it.updatedAt?.toDate()?.time ?: it.createdAt?.toDate()?.time ?: 0L
-                                }
-                            }
-                        }
+                    filterAndSortDebts(
+                        debts = debtsSource,
+                        filter = selectedFilter,
+                        sort = selectedSort,
+                        searchQuery = searchQuery,
+                    )
                 }
             }
 
-            val contentKind = when (uiState) {
-                is UiState.Loading -> LedgerContentKind.LOADING
-                is UiState.Error -> LedgerContentKind.ERROR
-                is UiState.Success -> if (filteredDebts.isEmpty()) LedgerContentKind.EMPTY else LedgerContentKind.LIST
+            val contentState: LedgerContentState = when (uiState) {
+                is UiState.Loading -> LedgerContentState.Loading
+                is UiState.Error -> LedgerContentState.Error(uiState.message)
+                is UiState.Success -> if (filteredDebts.isEmpty()) {
+                    LedgerContentState.Empty(
+                        hasSearchQuery = searchQuery.isNotBlank(),
+                        filterLabel = selectedFilter.label,
+                    )
+                } else {
+                    LedgerContentState.ListContent(filteredDebts)
+                }
             }
 
             AnimatedContent(
-                targetState = contentKind,
+                targetState = contentState,
                 transitionSpec = { AstorMotion.stateContentTransform(reducedMotion) },
+                contentKey = { it::class },
                 label = "ledger_content_state",
                 modifier = Modifier.weight(1f),
-            ) { kind ->
-                when (kind) {
-                    LedgerContentKind.LOADING -> {
+            ) { state ->
+                when (state) {
+                    LedgerContentState.Loading -> {
                         Box(
                             modifier = Modifier.fillMaxSize(),
                             contentAlignment = Alignment.Center,
@@ -318,8 +336,7 @@ fun LedgerListScreen(
                         }
                     }
 
-                    LedgerContentKind.ERROR -> {
-                        val message = (uiState as? UiState.Error)?.message.orEmpty()
+                    is LedgerContentState.Error -> {
                         Surface(
                             shape = RoundedCornerShape(16.dp),
                             color = AstorThemeTokens.extended.owedByMeContainer,
@@ -333,7 +350,7 @@ fun LedgerListScreen(
                                 verticalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
                                 Text(
-                                    text = message,
+                                    text = state.message,
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurface,
                                 )
@@ -344,20 +361,20 @@ fun LedgerListScreen(
                         }
                     }
 
-                    LedgerContentKind.EMPTY -> {
+                    is LedgerContentState.Empty -> {
                         EmptyLedgerState(
-                            title = if (searchQuery.isNotBlank()) "No Matching Entries" else "Nothing in ${selectedFilter.label}",
-                            body = if (searchQuery.isNotBlank()) {
+                            title = if (state.hasSearchQuery) "No Matching Entries" else "Nothing in ${state.filterLabel}",
+                            body = if (state.hasSearchQuery) {
                                 "Try a different counterparty, title, or clear your search filter."
                             } else {
                                 "Add a debt or IOU to track balances, partial payments, and due-date reminders."
                             },
-                            actionLabel = if (searchQuery.isBlank()) stringResource(R.string.action_add_debt) else null,
-                            onAction = if (searchQuery.isBlank()) onAddDebt else null,
+                            actionLabel = if (!state.hasSearchQuery) stringResource(R.string.action_add_debt) else null,
+                            onAction = if (!state.hasSearchQuery) onAddDebt else null,
                         )
                     }
 
-                    LedgerContentKind.LIST -> {
+                    is LedgerContentState.ListContent -> {
                         LazyColumn(
                             modifier = Modifier.fillMaxSize(),
                             contentPadding = PaddingValues(
@@ -369,7 +386,7 @@ fun LedgerListScreen(
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
                             items(
-                                items = filteredDebts,
+                                items = state.debts,
                                 key = { it.id },
                                 contentType = { "debt_card" },
                             ) { debt ->

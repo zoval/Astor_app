@@ -147,3 +147,8 @@ dependencies {
   // "ksp"(libs.androidx.room.compiler)
   // "ksp"(libs.moshi.kotlin.codegen)
 }
+
+tasks.register("classes") {
+  description = "Assembles debug sources for this Android module."
+  dependsOn("compileDebugSources")
+}

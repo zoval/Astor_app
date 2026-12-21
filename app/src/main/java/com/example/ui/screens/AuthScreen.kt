@@ -1,8 +1,5 @@
 package com.example.ui.screens
 
-import androidx.compose.ui.tooling.preview.Preview
-import com.example.ui.theme.AstorTheme
-
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -62,14 +59,23 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
 import com.example.R
 import com.example.auth.attemptAutoSignIn
 import com.example.auth.onGoogleSignInClicked
 import com.example.ui.theme.AstorMotion
+import com.example.ui.theme.AstorTheme
 import com.example.ui.theme.AstorThemeTokens
 import com.example.ui.theme.LocalReducedMotion
+import com.example.ui.theme.rememberLastNonNullText
+
+private enum class AuthButtonState {
+    CHECKING,
+    SIGNING_IN,
+    IDLE,
+}
 
 @Composable
 fun AuthScreen(
@@ -176,15 +182,6 @@ fun AuthScreen(
 
             Spacer(Modifier.height(16.dp))
 
-            Text(
-                text = stringResource(R.string.auth_welcome_subtitle),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-            )
-
-            Spacer(Modifier.height(28.dp))
-
             Surface(
                 shape = RoundedCornerShape(16.dp),
                 color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -196,10 +193,6 @@ fun AuthScreen(
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
                     AuthFeatureRow(
-                        icon = Icons.Outlined.AccountBalance,
-                        text = "Dual-direction balances & partial installments"
-                    )
-                    AuthFeatureRow(
                         icon = Icons.Outlined.NotificationsActive,
                         text = "Due-date reminders ahead of every obligation"
                     )
@@ -210,6 +203,7 @@ fun AuthScreen(
                 }
             }
 
+            val displayedError = rememberLastNonNullText(errorMessage)
             AnimatedVisibility(
                 visible = errorMessage != null,
                 enter = AstorMotion.expandableSectionEnter(reducedMotion),
@@ -224,7 +218,7 @@ fun AuthScreen(
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Text(
-                            text = errorMessage.orEmpty(),
+                            text = displayedError,
                             style = MaterialTheme.typography.bodySmall,
                             color = extended.owedByMe,
                             modifier = Modifier.padding(12.dp),
@@ -235,7 +229,11 @@ fun AuthScreen(
 
             Spacer(Modifier.height(28.dp))
 
-            val isBusy = isLoading || isCheckingAutoSignIn
+            val buttonState = when {
+                isCheckingAutoSignIn -> AuthButtonState.CHECKING
+                isLoading -> AuthButtonState.SIGNING_IN
+                else -> AuthButtonState.IDLE
+            }
             Button(
                 onClick = {
                     errorMessage = null
@@ -257,7 +255,7 @@ fun AuthScreen(
                         },
                     )
                 },
-                enabled = !isBusy,
+                enabled = buttonState == AuthButtonState.IDLE,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(54.dp)
@@ -270,30 +268,37 @@ fun AuthScreen(
                 contentPadding = PaddingValues(horizontal = 24.dp, vertical = 14.dp),
             ) {
                 AnimatedContent(
-                    targetState = isBusy,
+                    targetState = buttonState,
                     transitionSpec = { AstorMotion.stateContentTransform(reducedMotion) },
                     label = "auth_button_state",
-                ) { busy ->
+                ) { state ->
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.Center,
                     ) {
-                        if (busy) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(20.dp),
-                                color = MaterialTheme.colorScheme.onPrimary,
-                                strokeWidth = 2.dp,
-                            )
-                            Spacer(Modifier.width(12.dp))
-                            Text(
-                                text = if (isCheckingAutoSignIn) "Opening vault..." else "Signing in...",
-                                style = MaterialTheme.typography.labelLarge,
-                            )
-                        } else {
-                            Text(
-                                text = stringResource(R.string.action_sign_in_google),
-                                style = MaterialTheme.typography.labelLarge,
-                            )
+                        when (state) {
+                            AuthButtonState.CHECKING, AuthButtonState.SIGNING_IN -> {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(20.dp),
+                                    color = MaterialTheme.colorScheme.onPrimary,
+                                    strokeWidth = 2.dp,
+                                )
+                                Spacer(Modifier.width(12.dp))
+                                Text(
+                                    text = if (state == AuthButtonState.CHECKING) {
+                                        "Opening vault..."
+                                    } else {
+                                        "Signing in..."
+                                    },
+                                    style = MaterialTheme.typography.labelLarge,
+                                )
+                            }
+                            AuthButtonState.IDLE -> {
+                                Text(
+                                    text = stringResource(R.string.action_sign_in_google),
+                                    style = MaterialTheme.typography.labelLarge,
+                                )
+                            }
                         }
                     }
                 }
@@ -308,15 +313,16 @@ private fun AuthFeatureRow(
     text: String,
 ) {
     Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = AstorThemeTokens.extended.goldAccent,
-            modifier = Modifier.size(20.dp),
-        )
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(12.dp),
+) {
+    Icon(
+        imageVector = icon,
+        contentDescription = null,
+        tint = AstorThemeTokens.extended.goldAccent,
+        modifier = Modifier.size(20.dp),
+    )
+
         Text(
             text = text,
             style = MaterialTheme.typography.bodyMedium,

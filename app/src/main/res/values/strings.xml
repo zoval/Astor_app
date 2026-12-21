@@ -1,6 +1,6 @@
 <resources>
     <string name="app_name">Astor</string>
-    <string name="tagline_private_ledger">Private Debt &amp; Payment Ledger</string>
+    <string name="tagline_private_ledger">Your Private Ledger</string>
     <string name="auth_welcome_subtitle">Track debts you owe, money lent out, partial installments, and due-date reminders, synced privately to your Google account.</string>
     <string name="action_sign_in_google">Sign in with Google</string>
     <string name="action_sign_out">Sign Out</string>

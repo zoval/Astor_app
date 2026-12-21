@@ -1,7 +1,12 @@
 package com.example
 
 import android.content.Context
+import android.provider.Settings
+import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -24,6 +29,7 @@ import com.example.ui.screens.PaymentHistoryScreen
 import com.example.ui.sheets.AddEditDebtSheet
 import com.example.ui.sheets.RecordPaymentSheet
 import com.example.ui.theme.AstorTheme
+import com.example.ui.theme.LocalReducedMotion
 import com.example.ui.viewmodel.HistoryFilter
 import com.example.ui.viewmodel.LedgerFilter
 import com.example.ui.viewmodel.LedgerSort
@@ -36,6 +42,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowLooper
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], qualifiers = "w411dp-h915dp-xxhdpi")
@@ -227,5 +234,68 @@ class ExampleRobolectricTest {
 
     assertNotNull(submittedDraft)
     assertEquals(50_000L, submittedDraft?.amountCents)
+  }
+
+  @Test
+  fun ledgerListScreen_transitionsBetweenListAndEmptyStates() {
+    var query by mutableStateOf("")
+
+    composeTestRule.setContent {
+      AstorTheme {
+        LedgerListScreen(
+          uiState = UiState.Success(PreviewData.snapshot),
+          selectedFilter = LedgerFilter.ALL,
+          selectedSort = LedgerSort.DUE_DATE,
+          searchQuery = query,
+          onFilterChange = {},
+          onSortChange = {},
+          onSearchChange = { query = it },
+          onRetry = {},
+          onOpenDebtDetail = {},
+          onQuickPayDebt = {},
+          onAddDebt = {},
+        )
+      }
+    }
+
+    composeTestRule.onNodeWithText("Car repair loan").assertIsDisplayed()
+
+    composeTestRule.onNodeWithTag("ledger_search_input").performTextInput("zzznomatch")
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithText("No Matching Entries").assertIsDisplayed()
+
+    composeTestRule.onNodeWithTag("ledger_search_input").performTextClearance()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithText("Car repair loan").assertIsDisplayed()
+  }
+
+  @Test
+  fun astorTheme_updatesReducedMotionWhenSystemScaleChanges() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val resolver = context.contentResolver
+    val uri = Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE)
+    val originalScale = Settings.Global.getFloat(resolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
+
+    try {
+      Settings.Global.putFloat(resolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
+
+      composeTestRule.setContent {
+        AstorTheme {
+          Text(text = if (LocalReducedMotion.current) "reduced" else "normal")
+        }
+      }
+
+      composeTestRule.onNodeWithText("normal").assertIsDisplayed()
+
+      Settings.Global.putFloat(resolver, Settings.Global.ANIMATOR_DURATION_SCALE, 0f)
+      resolver.notifyChange(uri, null)
+      ShadowLooper.idleMainLooper()
+      composeTestRule.waitForIdle()
+
+      composeTestRule.onNodeWithText("reduced").assertIsDisplayed()
+    } finally {
+      Settings.Global.putFloat(resolver, Settings.Global.ANIMATOR_DURATION_SCALE, originalScale)
+      resolver.notifyChange(uri, null)
+    }
   }
 }
