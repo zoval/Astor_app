@@ -100,7 +100,6 @@ import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.auth
-import com.google.firebase.firestore.FirebaseFirestore
 
 const val ROUTE_DASHBOARD = "dashboard"
 const val ROUTE_LEDGER = "ledger"
@@ -203,8 +202,7 @@ private fun AstorAuthenticatedShell(user: FirebaseUser) {
                 val app = checkNotNull(this[APPLICATION_KEY]) {
                     "APPLICATION_KEY missing from CreationExtras"
                 }
-                val databaseId = app.getString(R.string.firestore_database_id)
-                val db = FirebaseFirestore.getInstance(databaseId)
+                val db = LedgerRepository.firestoreForContext(app)
                 LedgerViewModel(
                     repository = LedgerRepository(db),
                     reminderScheduler = ReminderScheduler(app),
@@ -517,6 +515,7 @@ private fun AstorAuthenticatedShell(user: FirebaseUser) {
             },
             onSignOut = {
                 showAccountSheet = false
+                viewModel.clearAllReminders()
                 signOutGoogle(credentialManager = credentialManager, scope = scope)
             },
             onDismiss = { showAccountSheet = false },

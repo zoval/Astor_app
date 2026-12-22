@@ -52,11 +52,7 @@ class LedgerRepository(
     private val db: FirebaseFirestore,
     private val auth: FirebaseAuth = Firebase.auth,
 ) {
-    constructor(context: Context) : this(
-        FirebaseFirestore.getInstance(
-            context.applicationContext.getString(R.string.firestore_database_id)
-        )
-    )
+    constructor(context: Context) : this(firestoreForContext(context))
 
     private fun requireUserId(expectedUserId: String? = null): String {
         val uid = auth.currentUser?.uid
@@ -354,12 +350,16 @@ class LedgerRepository(
                 .get()
                 .await()
 
-            val batch = db.batch()
-            linkedPayments.documents.forEach { doc ->
-                batch.delete(doc.reference)
+            val refsToDelete = buildList {
+                linkedPayments.documents.forEach { doc -> add(doc.reference) }
+                add(debtsCollection(uid).document(debtId))
             }
-            batch.delete(debtsCollection(uid).document(debtId))
-            batch.commit().await()
+
+            refsToDelete.chunked(MAX_DELETE_BATCH_OPS).forEach { chunk ->
+                val batch = db.batch()
+                chunk.forEach { ref -> batch.delete(ref) }
+                batch.commit().await()
+            }
 
             Result.success(Unit)
         } catch (e: CancellationException) {
@@ -372,5 +372,17 @@ class LedgerRepository(
 
     companion object {
         val ALLOWED_REMINDER_DAYS = setOf(0, 1, 3, 7)
+        private const val MAX_DELETE_BATCH_OPS = 450
+
+        fun firestoreForContext(context: Context): FirebaseFirestore {
+            val databaseId = context.applicationContext
+                .getString(R.string.firestore_database_id)
+                .trim()
+            return if (databaseId.isEmpty() || databaseId == "(default)") {
+                FirebaseFirestore.getInstance()
+            } else {
+                FirebaseFirestore.getInstance(databaseId)
+            }
+        }
     }
 }

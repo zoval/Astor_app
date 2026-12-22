@@ -55,11 +55,12 @@ class ReminderScheduler(private val context: Context) {
 
     fun syncAllReminders(debts: List<Debt>) {
         ensureNotificationChannel()
-        val previousIds = loadStoredRecords().map { it.debtId }.toSet()
+        val previousRecords = loadStoredRecords()
+        val previousById = previousRecords.associateBy { it.debtId }
         val activeIds = debts.map { it.id }.toSet()
 
         // Cancel alarms for deleted debts
-        (previousIds - activeIds).forEach { removedId ->
+        (previousById.keys - activeIds).forEach { removedId ->
             cancelAlarm(removedId)
         }
 
@@ -69,13 +70,17 @@ class ReminderScheduler(private val context: Context) {
         debts.forEach { debt ->
             val dueMillis = debt.dueDateMillis
             if (!debt.reminderEnabled || debt.settled || dueMillis == null || debt.id.isBlank()) {
-                cancelAlarm(debt.id)
+                if (debt.id in previousById) {
+                    cancelAlarm(debt.id)
+                }
                 return@forEach
             }
 
             val triggerAt = computeReminderTriggerMillis(dueMillis, debt.reminderDaysBefore)
             if (triggerAt <= now) {
-                cancelAlarm(debt.id)
+                if (debt.id in previousById) {
+                    cancelAlarm(debt.id)
+                }
                 return@forEach
             }
 
@@ -88,11 +93,22 @@ class ReminderScheduler(private val context: Context) {
                 dueDateMillis = dueMillis,
                 triggerAtMillis = triggerAt,
             )
-            scheduleAlarm(record)
+            if (previousById[debt.id] != record) {
+                scheduleAlarm(record)
+            }
             scheduledRecords.add(record)
         }
 
-        saveStoredRecords(scheduledRecords)
+        if (scheduledRecords != previousRecords) {
+            saveStoredRecords(scheduledRecords)
+        }
+    }
+
+    fun clearAllReminders() {
+        loadStoredRecords().forEach { record ->
+            cancelAlarm(record.debtId)
+        }
+        prefs.edit().remove(KEY_RECORDS).apply()
     }
 
     fun cancelReminder(debtId: String) {
@@ -138,7 +154,7 @@ class ReminderScheduler(private val context: Context) {
         )
 
         val notification = NotificationCompat.Builder(appContext, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.ic_popup_reminder)
+            .setSmallIcon(R.drawable.ic_notification_astor)
             .setContentTitle(title)
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))

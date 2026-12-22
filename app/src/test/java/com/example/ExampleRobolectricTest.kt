@@ -1,5 +1,6 @@
 package com.example
 
+import android.app.AlarmManager
 import android.content.Context
 import android.provider.Settings
 import androidx.compose.material3.Text
@@ -18,8 +19,12 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
+import com.example.data.model.Debt
+import com.example.data.model.DebtCategory
+import com.example.data.model.DebtDirection
 import com.example.data.repository.DebtDraft
 import com.example.data.repository.PaymentDraft
+import com.example.notifications.ReminderScheduler
 import com.example.ui.preview.PreviewData
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.DashboardScreen
@@ -36,13 +41,16 @@ import com.example.ui.viewmodel.LedgerSort
 import com.example.ui.viewmodel.UiState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowLooper
+import java.util.concurrent.TimeUnit
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], qualifiers = "w411dp-h915dp-xxhdpi")
@@ -297,5 +305,43 @@ class ExampleRobolectricTest {
       Settings.Global.putFloat(resolver, Settings.Global.ANIMATOR_DURATION_SCALE, originalScale)
       resolver.notifyChange(uri, null)
     }
+  }
+
+  @Test
+  fun reminderScheduler_syncsSchedulesAndClearsAllOnSignOut() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val scheduler = ReminderScheduler(context)
+    val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+    val shadowAlarmManager = Shadows.shadowOf(alarmManager)
+    val prefs = context.getSharedPreferences("astor_reminder_prefs", Context.MODE_PRIVATE)
+
+    val futureDueMillis = System.currentTimeMillis() + TimeUnit.DAYS.toMillis(10)
+    val activeDebt = Debt(
+      id = "debt_future_1",
+      userId = "user_1",
+      title = "Condo Rent",
+      counterparty = "Landlord",
+      direction = DebtDirection.OWED_BY_ME.name,
+      category = DebtCategory.RENT_BILLS.name,
+      totalAmountCents = 1_500_000L,
+      paidAmountCents = 0L,
+      dueDateMillis = futureDueMillis,
+      reminderEnabled = true,
+      reminderDaysBefore = 1,
+      settled = false,
+    )
+
+    scheduler.syncAllReminders(listOf(activeDebt))
+    assertEquals(1, shadowAlarmManager.scheduledAlarms.size)
+    assertNotNull(prefs.getString("scheduled_reminders", null))
+
+    // Calling syncAllReminders again with identical state must not duplicate or churn alarms
+    scheduler.syncAllReminders(listOf(activeDebt))
+    assertEquals(1, shadowAlarmManager.scheduledAlarms.size)
+
+    // Clearing reminders (e.g. on sign-out) cancels alarms and wipes SharedPreferences
+    scheduler.clearAllReminders()
+    assertEquals(0, shadowAlarmManager.scheduledAlarms.size)
+    assertNull(prefs.getString("scheduled_reminders", null))
   }
 }

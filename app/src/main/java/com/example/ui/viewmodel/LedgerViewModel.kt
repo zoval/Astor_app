@@ -179,6 +179,10 @@ class LedgerViewModel(
 
     fun hasNotificationPermission(): Boolean = reminderScheduler.hasNotificationPermission()
 
+    fun clearAllReminders() {
+        reminderScheduler.clearAllReminders()
+    }
+
     fun sendTestReminder() {
         val sent = reminderScheduler.sendTestReminder()
         viewModelScope.launch {
